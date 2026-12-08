@@ -90,13 +90,13 @@ const wl = { get() { try { return JSON.parse(localStorage.getItem(WL_KEY)) || []
 
 // ---------- home ----------
 const state = { tab: localStorage.getItem("solscope.tab") || "trending", sort: "default", tf: "h24", minLiq: 0, maxAge: 0, hideFlagged: false, data: {} };
-const SORTS = [["default", "Trending"], ["vol24", "Volume 24h"], ["liq", "Liquidity"], ["mcap", "Market cap"], ["m5", "Change 5m"], ["h1", "Change 1h"], ["h24", "Change 24h"], ["created", "Newest"], ["txns", "Txns 24h"]];
+const SORTS = [["default", "Default"], ["vol24", "Volume 24h"], ["liq", "Liquidity"], ["mcap", "Market cap"], ["m5", "Change 5m"], ["h1", "Change 1h"], ["h24", "Change 24h"], ["created", "Newest"], ["txns", "Txns 24h"]];
 function rowHtml(i) {
   const flags = i.q && i.q.flags ? (i.q.flags.length ? `<span class="flag">⚠ ${i.q.flags.length}</span>` : `<span class="flag ok">✓</span>`) : "";
   return `<a class="row" href="#/t/${esc(i.address)}">
     ${avatar(i.icon, i.symbol)}
     <div class="nm"><div class="s"><span class="t">${esc(i.symbol)}</span><span class="age">${age(i.created)}</span>${flags}</div>
-      <div class="n">${esc(i.name || "")}</div></div>
+      <div class="n">${esc(i.name || "")} · ${short(i.address)}</div></div>
     <div class="rt"><div class="p">${price(i.price)}</div><div class="ch">${pc(i.m5, "5m")}${pc(i.h1, "1h")}${pc(i.h24, "24h")}</div></div>
     <div class="k"><span>Vol <b>${usd(i.vol24, 0)}</b></span><span>Liq <b>${usd(i.liq, 0)}</b></span><span>MC <b>${usd(i.mcap, 0)}</b></span><span>Txns <b>${((i.buys24 || 0) + (i.sells24 || 0)).toLocaleString("en-US")}</b></span></div>
   </a>`;
