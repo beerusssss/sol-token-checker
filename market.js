@@ -208,7 +208,10 @@ export function createMarket({ gmgn, cached: cachedRaw, getJson, dsTokens, bestP
     for (let i = 0; i < mints.length; i += 50) {
       const chunk = mints.slice(i, i + 50);
       try {
-        const d = await cachedRaw("jup:price:" + chunk.join(","), 30e3, () => getJson("https://lite-api.jup.ag/price/v3?ids=" + chunk.join(",")));
+        const d = await cachedRaw("jup:price:" + chunk.join(","), 30e3, async () => {
+          try { return await getJson("https://api.jup.ag/price/v3?ids=" + chunk.join(",")); }
+          catch { return await getJson("https://lite-api.jup.ag/price/v3?ids=" + chunk.join(",")); }
+        });
         if (d && typeof d === "object") Object.assign(out, d);
       } catch {}
     }
@@ -219,7 +222,10 @@ export function createMarket({ gmgn, cached: cachedRaw, getJson, dsTokens, bestP
     for (let i = 0; i < Math.min(mints.length, 100); i += 50) {
       const chunk = mints.slice(i, i + 50);
       try {
-        const d = await cachedRaw("jup:meta:" + chunk.join(","), 600e3, () => getJson("https://lite-api.jup.ag/tokens/v2/search?query=" + chunk.join(",")));
+        const d = await cachedRaw("jup:meta:" + chunk.join(","), 600e3, async () => {
+          try { return await getJson("https://api.jup.ag/tokens/v2/search?query=" + chunk.join(",")); }
+          catch { return await getJson("https://lite-api.jup.ag/tokens/v2/search?query=" + chunk.join(",")); }
+        });
         if (Array.isArray(d)) for (const x of d) if (x && x.id) out[x.id] = { symbol: x.symbol || null, name: x.name || null, icon: x.icon || null };
       } catch {}
     }
@@ -278,6 +284,10 @@ export function createMarket({ gmgn, cached: cachedRaw, getJson, dsTokens, bestP
     if (!mints.length) throw bad("no valid ids");
     const d = await jupPrices(mints); const out = {};
     for (const m of mints) out[m] = d[m] && d[m].usdPrice != null ? { price: d[m].usdPrice, h24: d[m].priceChange24h ?? null } : null;
+    const miss = mints.filter((m) => !out[m]);
+    if (miss.length) { // DexScreener fallback (Jupiter rate-limits shared IPs)
+      try { for (const p of bestPairs(await dsTokens(miss))) { const v = Number(p.priceUsd); if (v) out[p.baseToken.address] = { price: v, h24: p.priceChange?.h24 ?? null }; } } catch {}
+    }
     return { prices: out, updated: Date.now() };
   }
   return { kline, trades, holders, traders, trenches, activity, portfolio, smart, prices, TAGS };

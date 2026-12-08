@@ -37,7 +37,7 @@ export function limitSheet(t, initialSide = "buy") {
     <button class="btn pri big" id="lGo">Place order & sign in wallet</button><button class="btn" data-close>Cancel</button>
     <p class="tnote" style="text-align:left">Orders are held by Jupiter's on-chain Trigger program, not by SolScope, and fill when the market reaches your price (minimum order ≈ $5). No SolScope fee on limit orders. Stop-loss (sell below) is not available yet. Cancel anytime to get unfilled funds back.</p>`);
   const el = sh.el;
-  let bal = null, solUsd = null;
+  let bal = null, solUsd = null, loaded = false;
   const quick = () => {
     const opts = side === "buy" ? [-10, -25, -50, -75] : [25, 50, 100, 200];
     $("#lQuick", el).innerHTML = opts.map((p) => `<button data-p="${p}">${p > 0 ? "+" : ""}${p}%</button>`).join("");
@@ -59,7 +59,7 @@ export function limitSheet(t, initialSide = "buy") {
     const dist = t.price ? (tp / t.price - 1) * 100 : null;
     const warn = side === "buy" && dist > 0 ? "Above the current price: it may fill right away." : side === "sell" && dist < 0 ? "Below the current price: it may fill right away (this is not a stop-loss)." : "";
     const dec = bal?.token?.decimals;
-    if (!solUsd || dec == null) { s.innerHTML = `<div class="qrow"><span>Target</span><b>${price(tp)} (${dist >= 0 ? "+" : ""}${dist?.toFixed(1)}%)</b></div><div class="qrow"><span>${bal === false ? "Connect your wallet to place it" : "Loading balances…"}</span><b></b></div>`; return; }
+    if (!solUsd || dec == null) { s.innerHTML = `<div class="qrow"><span>Target</span><b>${price(tp)} (${dist >= 0 ? "+" : ""}${dist?.toFixed(1)}%)</b></div><div class="qrow"><span>${bal === false ? "Connect your wallet to place it" : loaded ? "Price data busy, close and try again in a moment" : "Loading balances…"}</span><b></b></div>`; $("#lGo", el).disabled = bal !== false; return; }
     let making, taking, inTxt, outTxt, usdSize;
     if (side === "buy") {
       const sol = pnum($("#lAmt", el).value) || 0; making = SOL_RAW(String(sol)); usdSize = sol * solUsd;
@@ -93,7 +93,7 @@ export function limitSheet(t, initialSide = "buy") {
       bal = s.connected ? await api(`/api/trade/balances?owner=${s.publicKey}&mint=${t.address}`) : false;
       if (bal === false) $("#lGo", el).textContent = "Connect wallet";
     } catch (e) { toast("Price unavailable: " + e.message); }
-    calc();
+    loaded = true; calc();
   })();
   $("#lGo", el).onclick = async () => {
     const c = await connected(); if (!c) return;
