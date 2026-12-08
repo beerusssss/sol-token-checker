@@ -10,6 +10,14 @@ const pnum = (v) => { const n = Number(String(v || "").replace(/[, $]/g, "").rep
 const fmtMc = (v) => usd(v, 0);
 const LS = { get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set: (k, v) => localStorage.setItem(k, JSON.stringify(v)) };
 async function prices(mints) { const d = await api("/api/price?ids=" + [...new Set(mints)].slice(0, 50).join(",")); return d.prices || {}; }
+// If our server's shared IP is rate-limited by Jupiter, call Jupiter's public Trigger API straight from the browser (CORS is open).
+const TRIG = "https://lite-api.jup.ag/trigger/v1";
+const busy = (e) => /too many|429|rate.?limit/i.test(e?.message || "");
+async function jupDirect(path, body) {
+  const r = await fetch(TRIG + path, body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : undefined);
+  const d = await r.json().catch(() => ({})); if (!r.ok || (d.error && !d.transaction)) throw new Error(String(d.cause || d.error || d.message || "Jupiter " + r.status).slice(0, 200)); return d;
+}
+async function trig(serverPath, body, direct) { try { return await api(serverPath, body); } catch (e) { if (!busy(e)) throw e; return direct(); } }
 async function connected() { const w = await loadWallet(); const s = w.status(); if (!s.connected) { toast("Connect a wallet first"); walletSheet(); return null; } return { w, s }; }
 
 // ---------------------------------------------------------------- limit orders / take profit
@@ -92,7 +100,9 @@ export function limitSheet(t, initialSide = "buy") {
     if (!built) return calc();
     const btn = $("#lGo", el); btn.disabled = true; btn.textContent = "Building order…";
     try {
-      const r = await api("/api/limit/create", { side, mint: t.address, maker: c.s.publicKey, makingAmount: built.making.toString(), takingAmount: built.taking.toString(), expiredAt: exp ? Math.floor(Date.now() / 1000) + exp : null });
+      const req = { side, mint: t.address, maker: c.s.publicKey, makingAmount: built.making.toString(), takingAmount: built.taking.toString(), expiredAt: exp ? Math.floor(Date.now() / 1000) + exp : null };
+      const r = await trig("/api/limit/create", req, () => jupDirect("/createOrder", { inputMint: side === "buy" ? SOL : t.address, outputMint: side === "buy" ? t.address : SOL, maker: req.maker, payer: req.maker,
+        params: { makingAmount: req.makingAmount, takingAmount: req.takingAmount, ...(req.expiredAt ? { expiredAt: String(req.expiredAt) } : {}) }, computeUnitPrice: "auto", wrapAndUnwrapSol: true }));
       btn.textContent = "Approve in your wallet…";
       const sig = await c.w.signAndSend(r.transaction, t.address);
       sh.close(); toast("Order placed"); window.dispatchEvent(new CustomEvent("solscope:orders", { detail: { sig } }));
@@ -107,7 +117,7 @@ export async function mountOrders(box, opts = {}) {
   if (!s || !s.connected) { box.innerHTML = `<div class="empty">Connect your wallet to see your limit orders.<br><button class="btn pri" id="oCon" style="margin-top:10px">Connect wallet</button></div>`; $("#oCon", box).onclick = () => walletSheet(); return; }
   box.innerHTML = `<div class="skel" style="height:90px"></div>`;
   let d, pr = {};
-  try { d = await api(`/api/limit/orders?user=${s.publicKey}`); } catch (e) { box.innerHTML = `<div class="empty">Orders unavailable: ${esc(e.message)}</div>`; return; }
+  try { d = await trig(`/api/limit/orders?user=${s.publicKey}`, undefined, async () => { const j = await jupDirect(`/getTriggerOrders?user=${s.publicKey}&orderStatus=active&page=1`); return { orders: (j.orders || []).map((o) => ({ order: o.orderKey || o.publicKey, inputMint: o.inputMint, outputMint: o.outputMint, making: Number(o.makingAmount), taking: Number(o.takingAmount), remainingMaking: o.remainingMakingAmount != null ? Number(o.remainingMakingAmount) : null, expiredAt: o.expiredAt || null })) }; }); } catch (e) { box.innerHTML = `<div class="empty">Orders unavailable: ${esc(e.message)}</div>`; return; }
   let list = d.orders || []; if (opts.mint) list = list.filter((o) => o.inputMint === opts.mint || o.outputMint === opts.mint);
   try { pr = await prices([SOL, ...list.map((o) => (o.inputMint === SOL ? o.outputMint : o.inputMint))]); } catch {}
   const solUsd = pr[SOL]?.price;
@@ -127,7 +137,7 @@ export async function mountOrders(box, opts = {}) {
   box.querySelectorAll("[data-cancel]").forEach((b) => b.onclick = async () => {
     haptic("medium"); b.disabled = true; b.textContent = "…";
     try {
-      const r = await api("/api/limit/cancel", { maker: s.publicKey, order: b.dataset.cancel });
+      const r = await trig("/api/limit/cancel", { maker: s.publicKey, order: b.dataset.cancel }, () => jupDirect("/cancelOrder", { maker: s.publicKey, order: b.dataset.cancel, computeUnitPrice: "auto" }));
       await w.signAndSend(r.transaction, b.dataset.m); toast("Order cancelled. Funds return to your wallet."); setTimeout(() => mountOrders(box, opts), 4000);
     } catch (e) { b.disabled = false; b.textContent = "Cancel"; toast(/reject|cancel|declin/i.test(e.message || "") ? "Cancelled in wallet" : (e.message || "Cancel failed").slice(0, 140)); }
   });

@@ -32,7 +32,7 @@ p,li{color:#c4ccd8}a{color:#a98bff}.mute{color:#8592a6;font-size:13px}
 </ul>
 
 <h2>Limit orders and take profit</h2>
-<p>Limit orders are created with <b>Jupiter's Trigger program</b>. When you place one, our server asks Jupiter for an unsigned order transaction (it receives the token pair, amounts, expiry and your public wallet address); you sign it in your wallet, and your funds are held by Jupiter's on-chain program until the order fills, expires or you cancel it. SolScope never holds these funds. Your open orders are read from Jupiter using your public address.</p>
+<p>Limit orders are created with <b>Jupiter's Trigger program</b>. When you place one, our server asks Jupiter for an unsigned order transaction (it receives the token pair, amounts, expiry and your public wallet address); you sign it in your wallet, and your funds are held by Jupiter's on-chain program until the order fills, expires or you cancel it. SolScope never holds these funds. Your open orders are read from Jupiter using your public address. If Jupiter is busy for our server, your browser may send the same order request to Jupiter directly.</p>
 
 <h2>Fees</h2>
 <p>Swaps include a <b>platform fee of 0.5%</b> of the trade, paid in SOL to SolScope's fee wallet as part of the same transaction. The fee is shown in the quote ("Phí nền tảng 0.5%") before you sign. Solana network fees and the optional priority fee you choose are paid to the network, not to SolScope. Jupiter and liquidity pools may charge their own pool fees, which are reflected in the quoted price.</p>

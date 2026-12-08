@@ -1,20 +1,29 @@
 // Limit orders / take-profit via Jupiter Trigger v1 (keyless lite-api). Non-custodial:
 // the server only asks Jupiter for an UNSIGNED transaction; the user signs it in their own wallet.
 // No platform fee here (Trigger v1 fees need a Jupiter referral account), so orders are fee-free.
-const BASE = (process.env.JUP_TRIGGER_API || "https://lite-api.jup.ag/trigger/v1").replace(/\/$/, "");
+const BASES = (process.env.JUP_TRIGGER_API || "https://api.jup.ag/trigger/v1,https://lite-api.jup.ag/trigger/v1").split(",").map((b) => b.trim().replace(/\/$/, "")).filter(Boolean);
 export const SOL_MINT = "So11111111111111111111111111111111111111112";
 const ADDR = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const INT = /^[1-9][0-9]{0,30}$/;
 const bad = (m) => Object.assign(new Error(m), { status: 400 });
 
+// Keyless Jupiter hosts are rate-limited per IP (Render shares IPs), so try each host and back off on 429/5xx.
 async function call(path, opts = {}) {
+  let last;
+  for (let i = 0; i < BASES.length * 2; i++) {
+    try { return await callOnce(BASES[i % BASES.length], path, opts); }
+    catch (e) { last = e; if (e.status !== 429 && e.status !== 502) throw e; await new Promise((r) => setTimeout(r, 300 + 500 * i)); }
+  }
+  throw last;
+}
+async function callOnce(BASE, path, opts = {}) {
   const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 15000);
   try {
     const r = await fetch(BASE + path, { ...opts, signal: ctl.signal, headers: { "content-type": "application/json", ...(opts.headers || {}) } });
     const text = await r.text(); let d; try { d = JSON.parse(text); } catch { d = { error: text.slice(0, 160) || `trigger ${r.status}` }; }
     if (!r.ok || (d && d.error && !d.transaction)) {
       const msg = String(d.cause || d.error || d.message || `trigger ${r.status}`).slice(0, 200);
-      throw Object.assign(new Error(msg), { status: r.status === 429 ? 429 : r.status >= 500 ? 502 : 400 });
+      throw Object.assign(new Error(msg), { status: r.status === 429 || /too many requests/i.test(msg) ? 429 : r.status >= 500 ? 502 : 400 });
     }
     return d;
   } finally { clearTimeout(t); }
