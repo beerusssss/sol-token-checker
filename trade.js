@@ -39,10 +39,17 @@ function findPda(seeds, programId) {
 export function ataOf(owner, mint, tokenProgram = TOKEN_PROGRAM) { return findPda([b58decode(owner), b58decode(tokenProgram), b58decode(mint)], ATA_PROGRAM); }
 
 // ---------- RPC ----------
-async function rpc(method, params, timeout = 15000) {
+async function rpc(method, params, timeout = 15000, tries = 3) {
+  for (let i = 1; ; i++) {
+    try { return await rpcOnce(method, params, timeout); }
+    catch (e) { if (i >= tries || !/too many requests|429|rate/i.test(e.message)) throw e; await new Promise((r) => setTimeout(r, 700 * i)); }
+  }
+}
+async function rpcOnce(method, params, timeout) {
   const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), timeout);
   try {
     const r = await fetch(RPC, { method: "POST", signal: ctl.signal, headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
+    if (r.status === 429) throw new Error("429 Too many requests (public RPC); set SOLANA_RPC_URL");
     const d = await r.json(); if (d.error) throw Object.assign(new Error(d.error.message || "rpc error"), { rpc: d.error }); return d.result;
   } finally { clearTimeout(t); }
 }
@@ -141,8 +148,16 @@ export async function send(base64Tx) {
   return { signature: sig };
 }
 
+const balCache = new Map();
 export async function balances(owner, mint) {
   if (!ADDR.test(owner || "")) throw Object.assign(new Error("invalid wallet"), { status: 400 });
+  const k = owner + ":" + mint; const c = balCache.get(k);
+  if (c && Date.now() - c.t < 4000) return c.v;
+  const v = await balancesUncached(owner, mint); balCache.set(k, { t: Date.now(), v });
+  if (balCache.size > 500) balCache.clear();
+  return v;
+}
+async function balancesUncached(owner, mint) {
   const [sol, toks] = await Promise.all([
     rpc("getBalance", [owner, { commitment: "confirmed" }]),
     ADDR.test(mint || "") ? rpc("getTokenAccountsByOwner", [owner, { mint }, { encoding: "jsonParsed", commitment: "confirmed" }]) : null,
