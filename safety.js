@@ -164,10 +164,10 @@ function socialCheck({ token, info: gi, li }) {
       if (symW.size && !match) { add("fail", `Famous account not matching token (@${handle}, ${followers.toLocaleString("en-US")} followers)`, "Token links a big account that has nothing to do with it."); rejected = true; }
     }
     if (!rejected && kind !== "community") {
-      if (followers === null) add("info", `${kindTxt} linked`, "Follower count not available for this token.");
+      if (followers === null) { /* bot: no follower data -> cannot enforce */ }
       else if (followers < RULES.min_followers) { add("warn", `Low X followers: ${followers.toLocaleString("en-US")}`, `Below ${RULES.min_followers}.`); rejected = true; }
     }
-    if (!rejected) add("pass", `${kindTxt}${followers !== null ? `, ${followers.toLocaleString("en-US")} followers` : ""}`, `Renamed ${rename}x${handleTokens !== null ? `, used by ${handleTokens} token${handleTokens === 1 ? "" : "s"}` : ""}.`);
+    if (!rejected) add("pass", `${kindTxt}${followers !== null ? `, ${followers.toLocaleString("en-US")} followers` : ""}`, `Renamed ${rename}x${handleTokens !== null ? `, used by ${handleTokens} token${handleTokens === 1 ? "" : "s"}` : ""}${followers === null && kind !== "community" ? ". Follower count not available, so the follower rule was skipped" : ""}.`);
   }
   if (extras.length) add("pass", `Has ${extras.join(" + ")}`, "Extra socials are a small plus.", "extras");
   else add("warn", "No website or Telegram", "Only X (or nothing) is linked.", "extras");
