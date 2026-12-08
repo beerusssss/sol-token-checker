@@ -121,3 +121,4 @@ select.chip{appearance:none;-webkit-appearance:none;padding-right:24px;backgroun
 .seg button.on{color:var(--text);background:var(--card2)}
 #safety{scroll-margin-top:64px}
 .ch .pc{min-width:42px;padding:2px 4px}
+.ck .dt,.ck .lb{overflow-wrap:anywhere}
