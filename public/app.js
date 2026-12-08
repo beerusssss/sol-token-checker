@@ -23,66 +23,11 @@ if (tg) {
     tg.BackButton && tg.BackButton.onClick(() => (history.length > 1 ? history.back() : (location.hash = "#/")));
   } catch (e) { /* not in telegram */ }
 }
-const haptic = (t = "light") => { try { tg && tg.HapticFeedback && tg.HapticFeedback.impactOccurred(t); } catch {} };
 
 import { tradeCardHtml, mountTrade, loadWallet } from "/trade-ui.js";
-// ---------- utils ----------
-const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-function usd(n, d = 2) {
-  if (n === null || n === undefined || isNaN(n)) return "–";
-  const a = Math.abs(n);
-  if (a >= 1e9) return "$" + (n / 1e9).toFixed(2) + "B";
-  if (a >= 1e6) return "$" + (n / 1e6).toFixed(2) + "M";
-  if (a >= 1e3) return "$" + (n / 1e3).toFixed(1) + "K";
-  return "$" + n.toFixed(d);
-}
-function price(p) {
-  if (!p && p !== 0) return "–";
-  if (p >= 1) return "$" + p.toLocaleString("en-US", { maximumFractionDigits: 4 });
-  if (p >= 0.0001) return "$" + p.toPrecision(4);
-  const s = p.toExponential(3); const [m, e] = s.split("e-"); const z = Number(e) - 1;
-  return `$0.0<sub>${z}</sub>${m.replace(".", "").slice(0, 4)}`;
-}
-function pc(v, label) {
-  if (v === null || v === undefined || isNaN(v)) return `<span class="pc na">${label ? `<small>${label}</small>` : ""}–</span>`;
-  const c = v > 0 ? "up" : v < 0 ? "dn" : "na";
-  const t = Math.abs(v) >= 1000 ? (v / 1000).toFixed(1) + "K" : Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1);
-  return `<span class="pc ${c}">${label ? `<small>${label}</small>` : ""}${v > 0 ? "+" : ""}${t}%</span>`;
-}
-function age(ms) {
-  if (!ms) return "–";
-  const s = (Date.now() - ms) / 1000;
-  if (s < 3600) return Math.max(1, Math.floor(s / 60)) + "m";
-  if (s < 86400) return Math.floor(s / 3600) + "h";
-  if (s < 86400 * 60) return Math.floor(s / 86400) + "d";
-  return Math.floor(s / 86400 / 30) + "mo";
-}
-const short = (a) => a ? a.slice(0, 4) + "…" + a.slice(-4) : "";
-function avatar(icon, sym) {
-  const l = esc((sym || "?").slice(0, 2).toUpperCase());
-  return icon ? `<div class="av"><img loading="lazy" src="${esc(icon)}" alt="" onerror="this.parentNode.textContent='${l}'"></div>` : `<div class="av">${l}</div>`;
-}
-let toastT;
-function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("on"), 1600); }
-async function copy(text) {
-  try { await navigator.clipboard.writeText(text); }
-  catch { const ta = document.createElement("textarea"); ta.value = text; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove(); }
-  haptic("medium"); toast("Address copied");
-}
-function openLink(url) {
-  if (!url) return;
-  if (tg && inTg) { if (/^https:\/\/t\.me\//.test(url) && tg.openTelegramLink) tg.openTelegramLink(url); else tg.openLink(url); }
-  else window.open(url, "_blank", "noopener");
-}
-document.addEventListener("click", (e) => {
-  const a = e.target.closest("a[data-ext]"); if (a) { e.preventDefault(); openLink(a.href); }
-  const c = e.target.closest("[data-copy]"); if (c) { e.preventDefault(); copy(c.dataset.copy); }
-});
-async function api(path) {
-  const r = await fetch(path); const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(d.error || r.statusText); return d;
-}
-
+import { esc, usd, price, pc, age, short, avatar, toast, copy, openLink, api, haptic, num } from "/util.js";
+import * as pages from "/pages.js";
+import { chartCardHtml, mountChart } from "/chart.js";
 // ---------- watchlist ----------
 const WL_KEY = "solscope.watchlist.v1";
 const wl = { get() { try { return JSON.parse(localStorage.getItem(WL_KEY)) || []; } catch { return []; } },
@@ -221,30 +166,8 @@ async function renderToken(addr) {
   const chart = pair ? `https://dexscreener.com/solana/${pair.address}?embed=1&loadChartSettings=0&trades=0&tabs=0&info=0&chartLeftToolbar=0&chartTheme=dark&theme=dark&chartStyle=1&chartType=usd&interval=15` : null;
   const isPump = /pump$/i.test(t.address) || /pump/i.test(t.launchpad || "");
   const sc = t.socials || {};
-  view.innerHTML = `
-    <a class="back" href="#/">‹ Back</a>
-    <div class="th">${avatar(t.icon, t.symbol)}
-      <div style="min-width:0"><h1>${esc(t.symbol || short(t.address))}</h1><div class="sub">${esc(t.name || "")}${pair ? ` · ${esc(pair.dex)} ${esc(t.symbol)}/${esc(pair.quote)}` : ""} · ${age(t.created)} old</div></div>
-      <button class="star ${wl.has(t.address) ? "on" : ""}" id="starBtn" aria-label="Watch">${ICON.star}</button></div>
-    <div class="price"><span class="v">${price(t.price)}</span>${pc(ch.h24)}</div>
-    <div class="chg">${pc(ch.m5, "5m")}${pc(ch.h1, "1h")}${pc(ch.h6, "6h")}${pc(ch.h24, "24h")}</div>
-    <a class="card" href="#safety" style="display:flex;align-items:center;gap:10px;padding:11px 14px" id="safeJump">
-      <span class="pc ${s.level === "green" ? "up" : s.level === "red" ? "dn" : ""}" style="${s.level === "yellow" ? "color:var(--yellow);background:rgba(255,194,75,.12)" : ""};font-size:13px">${s.score}/100</span>
-      <b style="flex:1">${esc(s.summary)}</b><span style="color:var(--mute)">View ›</span></a>
-    ${tradeCardHtml()}
-    ${chart ? `<section class="card chart"><iframe src="${chart}" title="Price chart" loading="lazy" allow="clipboard-write"></iframe></section>` : `<section class="card"><div class="empty">No DEX chart yet${isPump ? " (still on bonding curve)" : ""}.</div></section>`}
-    <section class="card"><h3>Stats</h3>
-      <div class="grid">
-        <div class="st"><div class="l">Market cap</div><div class="v">${usd(t.mcap, 0)}</div></div>
-        <div class="st"><div class="l">FDV</div><div class="v">${usd(t.fdv, 0)}</div></div>
-        <div class="st"><div class="l">Liquidity</div><div class="v">${usd(t.liq, 0)}</div></div>
-        <div class="st"><div class="l">Holders</div><div class="v">${t.holders ? t.holders.toLocaleString("en-US") : "–"}</div></div>
-        <div class="st"><div class="l">Volume 24h</div><div class="v">${usd(vol.h24, 0)}</div></div>
-        <div class="st"><div class="l">Volume 1h</div><div class="v">${usd(vol.h1, 0)}</div></div>
-      </div>
-      <div class="bs">${txBar("24h", tx.h24)}${txBar("1h", tx.h1)}${txBar("5m", tx.m5)}</div>
-    </section>
-    <section class="card"><h3>Contract</h3>
+  const infoHtml = `
+    <div class="sub2">Contract</div>
       <div class="addr"><span>${esc(t.address)}</span><button class="btn pri" data-copy="${esc(t.address)}">${ICON.copy}Copy</button></div>
       <div class="links">
         ${linkBtn(`https://dexscreener.com/solana/${t.address}`, "DexScreener", fav("dexscreener.com"))}
@@ -252,20 +175,48 @@ async function renderToken(addr) {
         ${linkBtn(`https://solscan.io/token/${t.address}`, "Solscan", fav("solscan.io"))}
         ${linkBtn(`https://pump.fun/coin/${t.address}`, "pump.fun", fav("pump.fun"))}
       </div>
-    </section>
-    <section class="card"><h3>Socials</h3>
+    <div class="sub2">Socials</div>
       <div class="soc">
         <a class="btn ${sc.twitter ? "" : "off"}" data-ext href="${esc(sc.twitter || "#")}">${ICON.x}X</a>
         <a class="btn ${sc.telegram ? "" : "off"}" data-ext href="${esc(sc.telegram || "#")}">${ICON.tg}Telegram</a>
         <a class="btn ${sc.website ? "" : "off"}" data-ext href="${esc(sc.website || "#")}">${ICON.web}Website</a>
       </div>
-    </section>
-    ${safetyHtml(s, d.sources)}
-    ${t.pairs && t.pairs.length ? `<section class="card pairs"><h3>Pairs</h3>${t.pairs.map((p) => `<a class="pr" data-ext href="${esc(p.url)}"><b>${esc(p.dex)} · ${esc(t.symbol)}/${esc(p.quote)}</b><span>Liq ${usd(p.liq, 0)} · Vol ${usd(p.vol24, 0)}</span></a>`).join("")}</section>` : ""}
-    <p class="note">Updated ${new Date(d.updated).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} · Not financial advice</p>`;
+    <div class="sub2">Transactions</div><div class="bs">${txBar("24h", tx.h24)}${txBar("1h", tx.h1)}${txBar("5m", tx.m5)}</div>
+    ${t.pairs && t.pairs.length ? `<div class="sub2">Pairs</div><div class="pairs">${t.pairs.map((p) => `<a class="pr" data-ext href="${esc(p.url)}"><b>${esc(p.dex)} · ${esc(t.symbol)}/${esc(p.quote)}</b><span>Liq ${usd(p.liq, 0)} · Vol ${usd(p.vol24, 0)}</span></a>`).join("")}</div>` : ""}
+    ${chart ? `<div class="sub2">DexScreener chart</div><div class="chart"><iframe src="${chart}" title="DexScreener chart" loading="lazy" allow="clipboard-write"></iframe></div>` : ""}`;
+  view.innerHTML = `
+    <a class="back" href="#/">‹ Back</a>
+    <div class="th">${avatar(t.icon, t.symbol)}
+      <div style="min-width:0"><h1>${esc(t.symbol || short(t.address))}</h1><div class="sub">${esc(t.name || "")}${pair ? ` · ${esc(pair.dex)} ${esc(t.symbol)}/${esc(pair.quote)}` : ""} · ${age(t.created)} old</div></div>
+      <button class="star ${wl.has(t.address) ? "on" : ""}" id="starBtn" aria-label="Watch">${ICON.star}</button></div>
+    <div class="price"><span class="v">${price(t.price)}</span>${pc(ch.h24)}</div>
+    <div class="chg">${pc(ch.m5, "5m")}${pc(ch.h1, "1h")}${pc(ch.h6, "6h")}${pc(ch.h24, "24h")}</div>
+    <div class="kpis"><div><span>MC</span><b>${usd(t.mcap, 0)}</b></div><div><span>Liq</span><b>${usd(t.liq, 0)}</b></div><div><span>Vol 24h</span><b>${usd(vol.h24, 0)}</b></div><div><span>Holders</span><b>${t.holders ? num(t.holders, 1) : "–"}</b></div></div>
+    <a class="card" href="#safety" style="display:flex;align-items:center;gap:10px;padding:11px 14px" id="safeJump">
+      <span class="pc ${s.level === "green" ? "up" : s.level === "red" ? "dn" : ""}" style="${s.level === "yellow" ? "color:var(--yellow);background:rgba(255,194,75,.12)" : ""};font-size:13px">${s.score}/100</span>
+      <b style="flex:1">${esc(s.summary)}</b><span style="color:var(--mute)">View ›</span></a>
+    ${chartCardHtml()}
+    ${tradeCardHtml()}
+    ${pages.tokenTabsHtml()}
+    <p class="note">Updated ${new Date(d.updated).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} · Not financial advice</p>
+    <div class="tbar"><button class="btn big buy" id="tbBuy">Buy</button><button class="btn big sell" id="tbSell">Sell</button></div>`;
+  document.body.classList.add("ontoken");
   mountTrade(t, s).catch((e) => console.error(e));
+  const tabs = pages.mountTokenTabs({ t, safetyHtml: safetyHtml(s, d.sources), infoHtml });
+  const getMarkers = async () => {
+    try { const w = await loadWallet(); const st = w.status(); if (!st.connected) return [];
+      const a = await api(`/api/wallet/activity?addr=${st.publicKey}`); return (a.items || []).filter((x) => x.token === t.address).map((x) => ({ t: x.t, side: x.side })); } catch { return []; }
+  };
+  mountChart({ token: t, pair: pair && pair.address, getMarkers }).then((c) => {
+    if (!c) return;
+    loadWallet().then((w) => w.onChange(() => c.refreshMarkers())).catch(() => {});
+    const onSw = () => { if (!document.getElementById("kc")) return window.removeEventListener("solscope:swapped", onSw); setTimeout(() => c.refreshMarkers(), 20000); };
+    window.addEventListener("solscope:swapped", onSw);
+  }).catch((e) => console.error(e));
+  const side = (k) => { const b = document.querySelector(`#trade [data-side="${k}"]`); if (b) b.click(); document.getElementById("trade").scrollIntoView({ behavior: "smooth", block: "start" }); haptic("medium"); };
+  $("#tbBuy").onclick = () => side("buy"); $("#tbSell").onclick = () => side("sell");
   $("#starBtn").onclick = (e) => { const on = wl.toggle(t); e.currentTarget.classList.toggle("on", on); haptic("medium"); toast(on ? "Added to watchlist" : "Removed from watchlist"); };
-  $("#safeJump").onclick = (e) => { e.preventDefault(); $("#safety").scrollIntoView({ behavior: "smooth", block: "start" }); };
+  $("#safeJump").onclick = (e) => { e.preventDefault(); tabs && tabs.show("safety"); $("#ttabs").scrollIntoView({ behavior: "smooth", block: "start" }); };
 }
 
 // ---------- fee setup (owner tool: creates FEE_WALLET's wSOL token account so the 0.5% fee can be collected) ----------
@@ -293,10 +244,24 @@ async function renderFeeSetup() {
 }
 
 // ---------- router ----------
+const NAV = [["/", "home", "🔥", "Trending"], ["/trenches", "trenches", "⚡", "Trenches"], ["/portfolio", "portfolio", "💼", "Portfolio"]];
+function paintNav(cur) {
+  let n = document.getElementById("bnav");
+  if (!n) { n = document.createElement("nav"); n.id = "bnav"; n.className = "bnav"; document.getElementById("app").appendChild(n); }
+  n.innerHTML = NAV.map(([href, k, ic, l]) => `<a href="#${href}" class="${cur === k ? "on" : ""}"><i>${ic}</i><span>${l}</span></a>`).join("") + `<a href="#" id="navSet"><i>⚙️</i><span>Settings</span></a>`;
+  document.getElementById("navSet").onclick = (e) => { e.preventDefault(); haptic(); pages.settingsSheet(); };
+}
 function route() {
   const h = location.hash.slice(1) || "/";
   let m;
-  if ((m = h.match(/^\/t\/([1-9A-HJ-NP-Za-km-z]{32,44})/))) return renderToken(m[1]);
+  document.body.classList.remove("ontoken");
+  const sec = h.startsWith("/trenches") ? "trenches" : h.startsWith("/portfolio") ? "portfolio" : h.startsWith("/t/") ? "token" : "home";
+  paintNav(sec);
+  const searchBox = document.getElementById("searchForm"); if (searchBox) searchBox.style.display = sec === "trenches" || sec === "portfolio" ? "none" : "";
+  if (sec !== "token") window.scrollTo(0, 0);
+  if (h.startsWith("/trenches")) { tg && tg.BackButton && tg.BackButton.hide(); return pages.renderTrenches(view); }
+  if (h.startsWith("/portfolio")) { tg && tg.BackButton && tg.BackButton.hide(); return pages.renderPortfolio(view); }
+  if ((m = h.match(/^\/t\/(?:sol\/)?([1-9A-HJ-NP-Za-km-z]{32,44})/))) return renderToken(m[1]);
   if ((m = h.match(/^\/s\/(.+)/))) return renderSearch(decodeURIComponent(m[1]));
   if (h.startsWith("/fee-setup")) return renderFeeSetup();
   $("#q").value = "";

@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { computeSafety } from "./safety.js";
 import * as trade from "./trade.js";
 import * as analytics from "./analytics.js";
+import { createMarket } from "./market.js";
 
 dns.setDefaultResultOrder("ipv4first");
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -266,6 +267,7 @@ async function apiToken(addr) {
   });
 }
 
+const market = createMarket({ gmgn, cached, getJson, dsTokens, bestPairs, computeSafety, rpc: trade.rpc, remember, forget: (k) => cache.delete(k) });
 // ---------- HTTP ----------
 const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".json": "application/json", ".webmanifest": "application/manifest+json" };
 function send(res, code, body, type = "application/json; charset=utf-8", extra = {}) {
@@ -295,6 +297,14 @@ const server = http.createServer(async (req, res) => {
       if (!analytics.statsAuthorized(req)) return send(res, 401, { error: "unauthorized" }, undefined, NOSTORE);
       return send(res, 200, analytics.statsSnapshot(), undefined, NOSTORE);
     }
+    if (u.pathname === "/api/kline") return send(res, 200, await market.kline(u.searchParams.get("addr"), u.searchParams.get("pair"), u.searchParams.get("res") || "15m"), undefined, { "cache-control": "public, max-age=3" });
+    if (u.pathname === "/api/trades") return send(res, 200, await market.trades(u.searchParams.get("addr"), u.searchParams.get("pair")), undefined, { "cache-control": "public, max-age=3" });
+    if (u.pathname === "/api/holders") return send(res, 200, await market.holders(u.searchParams.get("addr")), undefined, { "cache-control": "public, max-age=30" });
+    if (u.pathname === "/api/traders") return send(res, 200, await market.traders(u.searchParams.get("addr")), undefined, { "cache-control": "public, max-age=30" });
+    if (u.pathname === "/api/trenches") return send(res, 200, await market.trenches(), undefined, { "cache-control": "public, max-age=5" });
+    if (u.pathname === "/api/wallet/activity") return send(res, 200, await market.activity(u.searchParams.get("addr")), undefined, NOSTORE);
+    if (u.pathname === "/api/portfolio") return send(res, 200, await market.portfolio(u.searchParams.get("owner")), undefined, NOSTORE);
+    if (u.pathname === "/api/smart") return send(res, 200, await market.smart(u.searchParams.get("kind") === "kol" ? "kol" : "smart"), undefined, { "cache-control": "public, max-age=10" });
     if (u.pathname === "/api/trending") return send(res, 200, await apiTrending(), undefined, { "cache-control": "public, max-age=20" });
     if (u.pathname === "/api/new") return send(res, 200, await apiNew(), undefined, { "cache-control": "public, max-age=20" });
     if (u.pathname === "/api/search") return send(res, 200, await apiSearch(u.searchParams.get("q")), undefined, { "cache-control": "public, max-age=20" });

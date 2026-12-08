@@ -39,7 +39,7 @@ function findPda(seeds, programId) {
 export function ataOf(owner, mint, tokenProgram = TOKEN_PROGRAM) { return findPda([b58decode(owner), b58decode(tokenProgram), b58decode(mint)], ATA_PROGRAM); }
 
 // ---------- RPC ----------
-async function rpc(method, params, timeout = 15000, tries = 3) {
+export async function rpc(method, params, timeout = 15000, tries = 3) {
   for (let i = 1; ; i++) {
     try { return await rpcOnce(method, params, timeout); }
     catch (e) { if (i >= tries || !/too many requests|429|rate/i.test(e.message)) throw e; await new Promise((r) => setTimeout(r, 700 * i)); }

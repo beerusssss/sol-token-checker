@@ -31,8 +31,9 @@ function openExt(url) { if (tg && inTg) { if (/^https:\/\/t\.me\//.test(url)) tg
 const haptic = (t = "light") => { try { tg && tg.HapticFeedback && tg.HapticFeedback.impactOccurred(t); } catch {} };
 
 // ---------- state ----------
-const settings = Object.assign({ slippage: "auto", priority: "fast" }, JSON.parse(localStorage.getItem(SET_KEY) || "{}"));
-const saveSettings = () => localStorage.setItem(SET_KEY, JSON.stringify(settings));
+export const settings = Object.assign({ slippage: "auto", priority: "fast", quickBuy: "0.1", buyPresets: ["0.1", "0.5", "1"] }, JSON.parse(localStorage.getItem(SET_KEY) || "{}"));
+export const saveSettings = () => { localStorage.setItem(SET_KEY, JSON.stringify(settings)); window.dispatchEvent(new Event("solscope:settings")); };
+export function walletStatus() { return walletMod ? walletMod.status() : { connected: false }; }
 let T = null; // current token context
 
 export function tradeCardHtml() {
@@ -72,6 +73,7 @@ export async function mountTrade(token, safety) {
 }
 
 function paintWallet() {
+  if (!$("#wBtn")) return;
   const s = walletMod && walletMod.status();
   $("#wBtn").innerHTML = s && s.connected ? `<i class="dot"></i>${esc(short(s.publicKey))}` : "Connect wallet";
   $("#wBtn").classList.toggle("on", !!(s && s.connected));
@@ -89,7 +91,7 @@ async function refreshBal() {
 function renderAmt() {
   const el = $("#tAmt"); if (!el) return;
   if (T.side === "buy") {
-    const presets = ["0.1", "0.5", "1"];
+    const presets = (settings.buyPresets || ["0.1", "0.5", "1"]).slice(0, 3);
     el.innerHTML = `<div class="amts">${presets.map((v) => `<button data-a="${v}" class="${T.amountStr === v ? "on" : ""}">${v} SOL</button>`).join("")}
       <label class="cust ${presets.includes(T.amountStr) ? "" : "on"}"><input id="tCustom" inputmode="decimal" placeholder="Other" value="${presets.includes(T.amountStr) ? "" : esc(T.amountStr)}"><span>SOL</span></label></div>`;
     el.querySelectorAll("[data-a]").forEach((b) => b.onclick = () => { T.amountStr = b.dataset.a; haptic(); renderAmt(); requote(); });
@@ -160,14 +162,14 @@ function paintGo() {
 }
 
 // ---------- wallet sheet ----------
-function sheet(html) {
+export function sheet(html) {
   const d = document.createElement("div"); d.className = "sheet"; d.innerHTML = `<div class="sbg"></div><div class="sbox">${html}</div>`;
   document.body.appendChild(d); requestAnimationFrame(() => d.classList.add("on"));
   const close = () => { d.classList.remove("on"); setTimeout(() => d.remove(), 200); };
   d.querySelector(".sbg").onclick = close; d.querySelectorAll("[data-close]").forEach((x) => x.onclick = close);
   return { el: d, close };
 }
-async function walletSheet() {
+export async function walletSheet() {
   const w = await loadWallet(); const s = w.status();
   if (s.connected) {
     const sh = sheet(`<h3>Wallet</h3><div class="wrow"><b>${esc(s.wallet)}</b><span class="mono">${esc(s.publicKey)}</span></div>
@@ -176,7 +178,7 @@ async function walletSheet() {
     $("#wDis", sh.el).onclick = async () => { await w.disconnect(); sh.close(); };
     return;
   }
-  const list = w.list(); const here = location.origin + "/#/t/" + (T ? T.token.address : "");
+  const list = w.list(); const here = T && document.getElementById("trade") ? location.origin + "/#/t/" + T.token.address : location.href;
   const mobile = w.isMobile || inTg;
   const phIcon = esc((list.find((x) => x.name === "Phantom") || {}).icon || "/icons/icon-192.png");
   const items = list.map((x) => `<button class="wopt" data-w="${esc(x.name)}"><img src="${esc(x.icon)}" alt=""><b>${esc(x.mobile ? "Mobile wallet app" : x.name)}</b><span>${x.mobile ? "Phantom, Solflare… on this phone" : x.ready === "Installed" ? "Detected" : x.installed ? "Web / app sign-in" : "Not installed"}</span></button>`).join("");
@@ -193,12 +195,12 @@ async function walletSheet() {
     catch (e) { b.classList.remove("busy"); toast(e.message || "Connection failed"); }
   });
   if (mobile) {
-    $("#wPhDl", sh.el).onclick = () => w.phantomDeeplink.connect(T && T.token.address);
+    $("#wPhDl", sh.el).onclick = () => w.phantomDeeplink.connect(T && document.getElementById("trade") ? T.token.address : null);
     $("#wPhBr", sh.el).onclick = () => openExt(`https://phantom.app/ul/browse/${encodeURIComponent(here)}?ref=${encodeURIComponent(location.origin)}`);
     $("#wSfBr", sh.el).onclick = () => openExt(`https://solflare.com/ul/v1/browse/${encodeURIComponent(here)}?ref=${encodeURIComponent(location.origin)}`);
   }
 }
-function toast(msg) { const t = document.getElementById("toast"); if (!t) return; t.textContent = msg; t.classList.add("on"); clearTimeout(window.__tt); window.__tt = setTimeout(() => t.classList.remove("on"), 2200); }
+export function toast(msg) { const t = document.getElementById("toast"); if (!t) return; t.textContent = msg; t.classList.add("on"); clearTimeout(window.__tt); window.__tt = setTimeout(() => t.classList.remove("on"), 2200); }
 
 // ---------- trade flow ----------
 async function go() {
@@ -209,30 +211,89 @@ async function go() {
   const q = T.quote.quote; const dec = T.token.decimals ?? 6; const risks = riskInfo(); const red = risks.some((r) => r.lvl === "red");
   const inTxt = T.side === "buy" ? `${fromRaw(q.inAmount, 9, 4)} SOL` : `${fromRaw(q.inAmount, dec, 4)} ${T.token.symbol}`;
   const outTxt = T.side === "buy" ? `${fromRaw(q.outAmount, dec, 4)} ${T.token.symbol}` : `${fromRaw(q.outAmount, 9, 6)} SOL`;
-  const feeTxt = T.quote.fee.enabled ? `Phí nền tảng ${T.quote.fee.bps / 100}%` : "Phí nền tảng 0%";
-  const sh = sheet(`<h3>Confirm ${T.side === "buy" ? "buy" : "sell"}</h3>
+  confirmFlow({ side: T.side, token: T.token, quote: T.quote, risks, inTxt, outTxt, publicKey: s.publicKey, onSent: (sig) => onSent(sig, inTxt, outTxt) });
+}
+
+// Shared confirm sheet: review -> build unsigned tx on server (Jupiter) -> sign + send in the user's wallet.
+function confirmFlow({ side, token, quote, risks, inTxt, outTxt, publicKey, onSent: sent }) {
+  const red = risks.some((r) => r.lvl === "red");
+  const imp = Number(quote.quote.priceImpactPct || 0) * 100;
+  const feeTxt = quote.fee.enabled ? `Phí nền tảng ${quote.fee.bps / 100}%` : "Phí nền tảng 0%";
+  const sh = sheet(`<h3>Confirm ${side === "buy" ? "buy" : "sell"} ${esc(token.symbol || "")}</h3>
     <div class="cf"><div><span>You pay</span><b>${esc(inTxt)}</b></div><div class="arrow">↓</div><div><span>You receive (est.)</span><b>${esc(outTxt)}</b></div></div>
-    <div class="qbox sm"><div class="qrow"><span>Price impact</span><b>${impactPct().toFixed(2)}%</b></div><div class="qrow"><span>Slippage</span><b>${T.quote.auto ? "Auto" : T.quote.slippageBps / 100 + "%"}</b></div><div class="qrow"><span>Priority</span><b>${esc(settings.priority)}</b></div><div class="qrow fee"><span>${esc(feeTxt)}</span><b>${T.quote.fee.enabled ? "included in quote" : "–"}</b></div><div class="qrow"><span>Wallet</span><b>${esc(short(s.publicKey))}</b></div></div>
+    <div class="qbox sm"><div class="qrow"><span>Price impact</span><b>${imp.toFixed(2)}%</b></div><div class="qrow"><span>Slippage</span><b>${quote.auto ? "Auto" : quote.slippageBps / 100 + "%"}</b></div><div class="qrow"><span>Priority</span><b>${esc(settings.priority)}</b></div><div class="qrow fee"><span>${esc(feeTxt)}</span><b>${quote.fee.enabled ? "included in quote" : "–"}</b></div><div class="qrow"><span>Wallet</span><b>${esc(short(publicKey))}</b></div></div>
     ${risks.map((r) => `<div class="warn ${r.lvl}">${r.lvl === "red" ? "⛔" : "⚠️"} ${esc(r.txt)}</div>`).join("")}
     ${red ? `<label class="ack"><input type="checkbox" id="cfAck"> I understand the risks and may lose all of this money.</label>` : ""}
-    <button class="btn big ${T.side}" id="cfGo" ${red ? "disabled" : ""}>Confirm & sign in wallet</button><button class="btn" data-close>Cancel</button>
+    <button class="btn big ${side}" id="cfGo" ${red ? "disabled" : ""}>Confirm & sign in wallet</button><button class="btn" data-close>Cancel</button>
     <p class="tnote">Your wallet will show the final transaction. Network + priority fees apply.</p>`);
   const btn = $("#cfGo", sh.el); const ack = $("#cfAck", sh.el); if (ack) ack.onchange = () => (btn.disabled = !ack.checked);
   btn.onclick = async () => {
     btn.disabled = true; btn.textContent = "Building transaction…";
     try {
-      const built = await api("/api/trade/swap", { quoteResponse: T.quote.quote, userPublicKey: s.publicKey, priority: settings.priority, auto: T.quote.auto });
+      const w = await loadWallet();
+      const built = await api("/api/trade/swap", { quoteResponse: quote.quote, userPublicKey: publicKey, priority: settings.priority, auto: quote.auto });
       if (built.simulationError) throw new Error("Swap would fail: " + (built.simulationError.error || JSON.stringify(built.simulationError)));
       btn.textContent = "Approve in your wallet…";
-      localStorage.setItem(PEND_KEY, JSON.stringify({ token: T.token.address, side: T.side, inTxt, outTxt, at: Date.now() }));
-      const sig = await w.signAndSend(built.swapTransaction, T.token.address); // deeplink sessions redirect away here
-      sh.close(); onSent(sig, inTxt, outTxt);
+      localStorage.setItem(PEND_KEY, JSON.stringify({ token: token.address, side, inTxt, outTxt, at: Date.now() }));
+      const sig = await w.signAndSend(built.swapTransaction, token.address); // deeplink sessions redirect away here
+      sh.close(); sent(sig);
     } catch (e) {
       btn.disabled = false; btn.textContent = "Confirm & sign in wallet";
       toast(/reject|cancel|declin/i.test(e.message || "") ? "Cancelled in wallet" : (e.message || "Swap failed").slice(0, 140));
     }
   };
 }
+
+// One-tap trades from lists (Trenches, Portfolio, Smart money, Tracker). Still shows the confirm sheet and the user signs.
+export async function quickSwap({ token, side = "buy", amountRaw, safety = null }) {
+  const w = await loadWallet(); const s = w.status();
+  if (!s.connected) { toast("Connect a wallet first"); return walletSheet(); }
+  amountRaw = BigInt(amountRaw || 0); if (amountRaw <= 0n) { toast(side === "sell" ? "Nothing to sell" : "Set a quick-buy amount"); return; }
+  const tok = { address: token.address, symbol: token.symbol || short(token.address), decimals: token.decimals ?? null };
+  txPop(`Getting ${side} quote for ${esc(tok.symbol)}…`, "pend");
+  let q, bal = null;
+  try {
+    [q, bal] = await Promise.all([
+      api(`/api/trade/quote?side=${side}&mint=${tok.address}&amount=${amountRaw}&slippage=${settings.slippage}&user=${s.publicKey}`),
+      api(`/api/trade/balances?owner=${s.publicKey}&mint=${tok.address}`).catch(() => null),
+    ]);
+  } catch (e) { txPop(/route|tradable/i.test(e.message) ? "No swap route for this token yet." : "Quote failed: " + esc(e.message), "bad", 5000); return; }
+  txPop(null);
+  if (tok.decimals == null) tok.decimals = bal && bal.token && bal.token.decimals != null ? bal.token.decimals : 6;
+  const qq = q.quote; const dec = tok.decimals;
+  const imp = Number(qq.priceImpactPct || 0) * 100; const risks = [];
+  if (safety && (safety.level === "red" || safety.score < 50)) risks.push({ lvl: "red", txt: `High-risk token: safety score ${safety.score}/100${safety.fails && safety.fails.length ? ". " + safety.fails.join(" · ") : ""}` });
+  else if (safety && safety.level === "yellow") risks.push({ lvl: "yellow", txt: `Caution: safety score ${safety.score}/100.` });
+  else if (!safety && side === "buy") risks.push({ lvl: "yellow", txt: "No safety score loaded for this token. Open its page to check it first." });
+  if (imp >= 15) risks.push({ lvl: "red", txt: `Very high price impact: ${imp.toFixed(1)}%.` }); else if (imp >= 5) risks.push({ lvl: "yellow", txt: `High price impact: ${imp.toFixed(1)}%.` });
+  if (side === "buy" && bal && amountRaw + 10_000_000n > BigInt(bal.sol)) risks.push({ lvl: "red", txt: "Not enough SOL (keep ~0.01 SOL for fees and token account rent)." });
+  const inTxt = side === "buy" ? `${fromRaw(qq.inAmount, 9, 4)} SOL` : `${fromRaw(qq.inAmount, dec, 4)} ${tok.symbol}`;
+  const outTxt = side === "buy" ? `${fromRaw(qq.outAmount, dec, 4)} ${tok.symbol}` : `${fromRaw(qq.outAmount, 9, 6)} SOL`;
+  confirmFlow({ side, token: tok, quote: q, risks, inTxt, outTxt, publicKey: s.publicKey, onSent: (sig) => watchTx(sig, inTxt, outTxt) });
+}
+function txPop(html, cls = "pend", hideMs = 0) {
+  let el = document.getElementById("txpop");
+  if (!html) { if (el) el.classList.remove("on"); return; }
+  if (!el) { el = document.createElement("div"); el.id = "txpop"; document.body.appendChild(el); el.onclick = (e) => { if (!e.target.closest("a")) el.classList.remove("on"); }; }
+  el.className = "txpop on " + cls; el.innerHTML = html;
+  clearTimeout(window.__txp); if (hideMs) window.__txp = setTimeout(() => el.classList.remove("on"), hideMs);
+}
+async function watchTx(sig, inTxt, outTxt) {
+  localStorage.removeItem(PEND_KEY); haptic("heavy");
+  const link = `<a href="https://solscan.io/tx/${sig}" target="_blank" rel="noopener">Solscan ↗</a>`;
+  txPop(`<b>Submitted</b><span>${esc(inTxt)} → ${esc(outTxt)}</span>${link}`, "pend");
+  for (let i = 0; i < 40; i++) {
+    await new Promise((r) => setTimeout(r, 1500));
+    try {
+      const r = await api("/api/rpc", { jsonrpc: "2.0", id: 1, method: "getSignatureStatuses", params: [[sig], { searchTransactionHistory: false }] });
+      const st = r.result && r.result.value && r.result.value[0];
+      if (st && st.err) { txPop(`<b>Failed on-chain</b><span>Often slippage. Network fee was used.</span>${link}`, "bad", 12000); return; }
+      if (st && (st.confirmationStatus === "confirmed" || st.confirmationStatus === "finalized")) { txPop(`<b>✅ Confirmed</b><span>${esc(inTxt)} → ${esc(outTxt)}</span>${link}`, "ok", 10000); window.dispatchEvent(new Event("solscope:swapped")); return; }
+    } catch {}
+  }
+  txPop(`<b>Not confirmed yet</b>${link}`, "pend", 10000);
+}
+
 async function handlePhantomReturn(pr) {
   const pend = JSON.parse(localStorage.getItem(PEND_KEY) || "null");
   if (pr.error) { toast("Phantom: " + pr.error); return; }
