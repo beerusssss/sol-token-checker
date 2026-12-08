@@ -34,4 +34,12 @@ npm start   # PORT defaults to 3000, Node >= 20, no dependencies
 | `JUP_API_BASE` | `https://api.jup.ag/swap/v1` | Jupiter endpoint |
 | `JUP_API_KEY` | unset | Optional Jupiter portal key (sent as `x-api-key`) |
 
+| `STATS_TOKEN` | unset | Secret for `GET /api/stats` (send `Authorization: Bearer <token>` or `X-Stats-Token: <token>`). Unset = endpoint returns 404. Also used as the secret for daily visitor-id salts. |
+
+### Anonymous visit stats
+- The client (`public/visit.js`) sends one beacon per browser-tab session to `POST /api/visit`, plus a `page` beacon on in-app route changes. The server writes `[visit] {json}` lines: anonymous visitor id (daily-salted HMAC of IP+UA, never the raw IP), kind, route, device (mobile/desktop/telegram, `-pwa` suffix), referrer host, country (from `cf-ipcountry` etc. if present).
+- `[trade] {json}` lines are written for successful quote requests and swap-tx builds: side, token mint, SOL size bucket, fee applied. No wallet addresses.
+- Bots/crawlers/curl and health checks are skipped.
+- `GET /api/stats` returns today's (UTC) in-memory counts; they reset on restart/sleep, logs persist.
+
 **Fee activation:** the fee is collected in SOL into the **wrapped-SOL associated token account** of `FEE_WALLET`. That account must exist; the server checks it on start and every 10 minutes and only adds the fee when it does (`/healthz` shows `fee.enabled`). No Jupiter referral account is needed for the Swap API.

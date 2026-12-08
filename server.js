@@ -8,6 +8,7 @@ import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { computeSafety } from "./safety.js";
 import * as trade from "./trade.js";
+import * as analytics from "./analytics.js";
 
 dns.setDefaultResultOrder("ipv4first");
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -284,15 +285,34 @@ const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, "http://x");
   try {
     if (u.pathname === "/healthz") return send(res, 200, { ok: true, fee: (({ enabled, bps, reason }) => ({ enabled, bps, reason }))(trade.feeStatus()), gmgn: { ...gmgnStatus, pausedFor: Math.max(0, gmgnPausedUntil - Date.now()) }, uptime: process.uptime() | 0 });
+    if (u.pathname === "/api/visit" && req.method === "POST") {
+      const b = await readBody(req, 2_000).catch(() => ({}));
+      analytics.logVisit(req, { route: b.route, kind: b.kind, ref: b.ref, tg: !!b.tg, standalone: !!b.standalone });
+      res.writeHead(204, { "cache-control": "no-store" }); return res.end();
+    }
+    if (u.pathname === "/api/stats") {
+      if (!analytics.statsConfigured()) return send(res, 404, { error: "not found" }, undefined, NOSTORE);
+      if (!analytics.statsAuthorized(req)) return send(res, 401, { error: "unauthorized" }, undefined, NOSTORE);
+      return send(res, 200, analytics.statsSnapshot(), undefined, NOSTORE);
+    }
     if (u.pathname === "/api/trending") return send(res, 200, await apiTrending(), undefined, { "cache-control": "public, max-age=20" });
     if (u.pathname === "/api/new") return send(res, 200, await apiNew(), undefined, { "cache-control": "public, max-age=20" });
     if (u.pathname === "/api/search") return send(res, 200, await apiSearch(u.searchParams.get("q")), undefined, { "cache-control": "public, max-age=20" });
     if (u.pathname === "/api/rpc" && req.method === "POST") return send(res, 200, await trade.rpcProxy(await readBody(req)), undefined, NOSTORE);
     if (u.pathname === "/api/trade/fee-status") { const f = req.method === "POST" ? await trade.recheckFee() : trade.feeStatus(); return send(res, 200, { enabled: f.enabled, bps: f.bps, wallet: f.wallet, account: f.wallet ? trade.ataOf(f.wallet, trade.SOL_MINT) : null, reason: f.reason }, undefined, NOSTORE); }
     if (u.pathname === "/api/trade/config") { const f = trade.feeStatus(); return send(res, 200, { fee: { enabled: f.enabled, bps: f.bps, reason: f.reason }, solMint: trade.SOL_MINT }, undefined, NOSTORE); }
-    if (u.pathname === "/api/trade/quote") return send(res, 200, await trade.quote({ side: u.searchParams.get("side"), mint: u.searchParams.get("mint"), amount: u.searchParams.get("amount"), slippage: u.searchParams.get("slippage"), user: u.searchParams.get("user") }), undefined, NOSTORE);
+    if (u.pathname === "/api/trade/quote") {
+      const side = u.searchParams.get("side") === "sell" ? "sell" : "buy";
+      const r = await trade.quote({ side: u.searchParams.get("side"), mint: u.searchParams.get("mint"), amount: u.searchParams.get("amount"), slippage: u.searchParams.get("slippage"), user: u.searchParams.get("user") });
+      try { analytics.logTrade(req, "quote", { side, mint: u.searchParams.get("mint"), solLamports: side === "buy" ? r.quote.inAmount : r.quote.outAmount, fee: r.fee?.enabled }); } catch {}
+      return send(res, 200, r, undefined, NOSTORE);
+    }
     if (u.pathname === "/api/trade/balances") return send(res, 200, await trade.balances(u.searchParams.get("owner"), u.searchParams.get("mint")), undefined, NOSTORE);
-    if (u.pathname === "/api/trade/swap" && req.method === "POST") return send(res, 200, await trade.buildSwap(await readBody(req)), undefined, NOSTORE);
+    if (u.pathname === "/api/trade/swap" && req.method === "POST") {
+      const b = await readBody(req); const r = await trade.buildSwap(b);
+      try { analytics.logTrade(req, "swap", analytics.tradeInfoFromQuote(b.quoteResponse)); } catch {}
+      return send(res, 200, r, undefined, NOSTORE);
+    }
     if (u.pathname === "/api/trade/simulate" && req.method === "POST") { const b = await readBody(req); return send(res, 200, await trade.simulate(b.tx), undefined, NOSTORE); }
     if (u.pathname === "/api/trade/send" && req.method === "POST") { const b = await readBody(req); return send(res, 200, await trade.send(b.tx), undefined, NOSTORE); }
     if (u.pathname === "/api/tokens") {

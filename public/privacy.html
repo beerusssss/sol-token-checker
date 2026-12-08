@@ -19,7 +19,7 @@ p,li{color:#c4ccd8}a{color:#a98bff}.mute{color:#8592a6;font-size:13px}
 <ul>
 <li>You do not need an account. There is no sign-up or login. Connecting a wallet is optional and only needed for swaps.</li>
 <li>We do not collect, store, sell or share personal data such as your name, email address, phone number, contacts, location, or device identifiers.</li>
-<li>The app contains no advertising and no analytics or tracking SDKs.</li>
+<li>The app contains no advertising and no third-party analytics or tracking SDKs, and sets no tracking cookies.</li>
 </ul>
 
 <h2>Wallet connection and swaps (non-custodial)</h2>
@@ -38,6 +38,15 @@ p,li{color:#c4ccd8}a{color:#a98bff}.mute{color:#8592a6;font-size:13px}
 
 <h2>Searches and token lookups</h2>
 <p>When you search or open a token, the token address or search text is sent to our server, which fetches public market data and returns it to you. Our server does not link these requests to you and keeps them only in a short-lived memory cache (about one minute) to reduce load. Like any web server, our hosting provider (Render) may keep standard technical logs such as IP address and request time for security and operations.</p>
+
+<h2>Anonymous visit statistics</h2>
+<p>To see whether people use SolScope, the app sends a small anonymous "visit" signal to our server when you open it, and when you move between pages inside it. Our server also records anonymous counts when a swap quote is requested or a swap transaction is built. Each log entry contains:</p>
+<ul>
+<li>An <b>anonymous visitor id</b>: a short hash of your IP address and browser type, combined with a secret that changes every day (UTC). The raw IP address and browser details are not written to these logs, and because the secret changes daily, the id cannot be used to follow you across days.</li>
+<li>The page or in-app route you opened (token addresses in routes are replaced by a placeholder), whether the device is mobile, desktop or Telegram, the website that linked you here (host name only), and your country if our hosting provider or its network includes it in the request.</li>
+<li>For trades: buy or sell, the token address, a rough SOL size range (for example 0.1–0.5 SOL) and whether the platform fee applied. <b>No wallet addresses</b> are included.</li>
+</ul>
+<p>These statistics are used only in aggregate (for example "how many visitors today"). Obvious bots and automated health checks are skipped. Daily totals are also kept in the server's memory and reset when it restarts. We do not sell or share this data, and we do not build profiles of individual users.</p>
 
 <h2>Third-party services</h2>
 <p>Our server requests public token data from these services. They receive the token address or search text from our server (and, for swaps, your public wallet address):</p>
@@ -62,4 +71,4 @@ p,li{color:#c4ccd8}a{color:#a98bff}.mute{color:#8592a6;font-size:13px}
 
 <h2>Contact</h2>
 <p>For questions about this policy, open an issue at <a href="https://github.com/beerusssss/sol-token-checker/issues" rel="noopener">github.com/beerusssss/sol-token-checker</a>.</p>
-</main></body></html>
+</main><script src="/visit.js" defer></script></body></html>
