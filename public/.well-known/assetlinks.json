@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "app.solscope.checker",
+      "sha256_cert_fingerprints": [
+        "EB:46:88:5A:16:9D:1E:51:57:B9:8F:50:E4:62:E4:90:FA:E9:2A:A3:38:DE:A0:7C:2B:61:EA:79:86:26:5A:D2"
+      ]
+    }
+  }
+]

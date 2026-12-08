@@ -126,7 +126,7 @@ function renderHome() {
     </div>
     <div class="meta"><span id="cnt"></span><span id="upd"></span></div>
     <div class="list" id="list">${'<div class="skel"></div>'.repeat(7)}</div>
-    <p class="note">Data: DexScreener, GMGN, RugCheck · Not financial advice</p>`;
+    <p class="note">Data: DexScreener, GMGN, RugCheck · Not financial advice · <a href="/privacy" style="text-decoration:underline">Privacy</a></p>`;
   view.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => { state.tab = b.dataset.tab; localStorage.setItem("solscope.tab", state.tab); haptic(); renderHome(); });
   view.querySelectorAll("[data-liq]").forEach((b) => b.onclick = () => { state.minLiq = +b.dataset.liq; haptic(); renderHome(); });
   view.querySelectorAll("[data-age]").forEach((b) => b.onclick = () => { state.maxAge = +b.dataset.age; haptic(); renderHome(); });
@@ -279,3 +279,5 @@ window.addEventListener("hashchange", route);
 try { const sp = tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param; if (sp && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(sp) && !location.hash) location.hash = "#/t/" + sp; } catch {}
 route();
 setInterval(() => { if (!location.hash || location.hash === "#/") { if (document.visibilityState === "visible" && state.tab !== "watch") { delete state.data[state.tab]; loadList(); } } }, 60e3);
+
+if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));

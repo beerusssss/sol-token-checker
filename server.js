@@ -283,6 +283,9 @@ const server = http.createServer(async (req, res) => {
     }
     if (u.pathname.startsWith("/api/token/")) return send(res, 200, await apiToken(decodeURIComponent(u.pathname.slice(11))), undefined, { "cache-control": "public, max-age=20" });
     if (u.pathname.startsWith("/api/")) return send(res, 404, { error: "not found" });
+    if (u.pathname === "/.well-known/assetlinks.json") return fs.readFile(path.join(__dirname, "public", ".well-known", "assetlinks.json"), (e, b) => e ? send(res, 404, { error: "not found" }) : send(res, 200, b, "application/json", { "cache-control": "public, max-age=300", "access-control-allow-origin": "*" }));
+    if (u.pathname === "/privacy" || u.pathname === "/privacy/") return fs.readFile(path.join(__dirname, "public", "privacy.html"), (e, b) => e ? send(res, 404, "not found", "text/plain") : send(res, 200, b, MIME[".html"], { "cache-control": "no-cache" }));
+    if (u.pathname === "/sw.js") return fs.readFile(path.join(__dirname, "public", "sw.js"), (e, b) => send(res, 200, b, MIME[".js"], { "cache-control": "no-cache", "service-worker-allowed": "/" }));
     // static
     let p = u.pathname === "/" ? "/index.html" : u.pathname;
     const fp = path.join(__dirname, "public", path.normalize(p).replace(/^(\.\.[/\\])+/, ""));
