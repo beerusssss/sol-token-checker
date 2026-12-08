@@ -73,12 +73,23 @@ checkFee(); setInterval(checkFee, 10 * 60e3).unref();
 export function feeStatus() { return { ...fee }; }
 
 // ---------- Jupiter ----------
+// Keyless Jupiter endpoints are rate-limited per IP; retry once and fall back between the two public hosts.
+const JUP_FALLBACK = (process.env.JUP_API_FALLBACK ?? (JUP_KEY ? "" : "https://lite-api.jup.ag/swap/v1")).replace(/\/$/, "");
 async function jup(path, opts = {}) {
+  const bases = [JUP, JUP_FALLBACK, JUP].filter(Boolean);
+  let last;
+  for (let i = 0; i < bases.length; i++) {
+    try { return await jupOnce(bases[i], path, opts); }
+    catch (e) { last = e; if (e.status !== 429 && e.status !== 502) throw e; await new Promise((r) => setTimeout(r, 400 * (i + 1))); }
+  }
+  throw last;
+}
+async function jupOnce(base, path, opts = {}) {
   const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 15000);
   try {
-    const r = await fetch(JUP + path, { ...opts, signal: ctl.signal, headers: { "content-type": "application/json", ...(JUP_KEY ? { "x-api-key": JUP_KEY } : {}), ...(opts.headers || {}) } });
-    const d = await r.json().catch(() => ({}));
-    if (!r.ok || d.error) throw Object.assign(new Error(d.error || d.message || `jupiter ${r.status}`), { status: r.status === 429 ? 429 : 400 });
+    const r = await fetch(base + path, { ...opts, signal: ctl.signal, headers: { "content-type": "application/json", ...(JUP_KEY && base === JUP ? { "x-api-key": JUP_KEY } : {}), ...(opts.headers || {}) } });
+    const text = await r.text(); let d = {}; try { d = JSON.parse(text); } catch { d = { error: text.slice(0, 120) || `jupiter ${r.status}` }; }
+    if (!r.ok || d.error) throw Object.assign(new Error(d.error || d.message || `jupiter ${r.status}`), { status: r.status === 429 || /too many requests/i.test(text) ? 429 : r.status >= 500 ? 502 : 400 });
     return d;
   } finally { clearTimeout(t); }
 }
