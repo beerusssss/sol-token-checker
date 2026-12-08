@@ -40,7 +40,11 @@ async function cached(key, ttlMs, fn) {
 }
 setInterval(() => { const now = Date.now(); for (const [k, c] of cache) if (c.t && now - c.t > 30 * 60e3) cache.delete(k); }, 5 * 60e3).unref();
 
-async function getJson(url, opts = {}, timeout = 12000) {
+async function getJson(url, opts = {}, timeout = 12000, tries = 2) {
+  try { return await getJsonOnce(url, opts, timeout); }
+  catch (e) { if (tries <= 1 || /^4\d\d /.test(e.message) && !/^429 /.test(e.message)) throw e; await new Promise((r) => setTimeout(r, 500)); return getJson(url, opts, timeout, tries - 1); }
+}
+async function getJsonOnce(url, opts = {}, timeout = 12000) {
   const ctl = new AbortController();
   const tm = setTimeout(() => ctl.abort(), timeout);
   try {
@@ -254,6 +258,7 @@ async function apiToken(addr) {
       creator: info?.dev?.creator_address || null,
     };
     const safety = computeSafety({ token, info, sec, rc, listItem, mainPair: main });
+    if (!main || !info || !sec) setTimeout(() => cache.delete("api:token:" + addr), 8e3); // partial data: refetch soon
     return { token, safety, sources: { dexscreener: !!main, gmgnInfo: !!info, gmgnSecurity: !!sec, rugcheck: !!rc, gmgnSocialList: !!listItem }, updated: Date.now() };
   });
 }
