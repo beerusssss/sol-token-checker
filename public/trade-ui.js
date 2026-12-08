@@ -48,6 +48,7 @@ export function tradeCardHtml() {
     <div id="tWarn"></div>
     <button class="btn pri big" id="tGo" disabled>Buy</button>
     <div id="tRes"></div>
+    <div class="trx"><button class="btn" id="tLimit">🎯 Limit / Take profit</button><button class="btn" id="tAlert">🔔 Alert</button></div>
     <p class="tnote">Swaps route through Jupiter. You sign every transaction in your own wallet. Not financial advice.</p>
   </section>`;
 }

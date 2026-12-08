@@ -55,8 +55,8 @@ document.addEventListener("click", (e) => {
   const a = e.target.closest("a[data-ext]"); if (a) { e.preventDefault(); openLink(a.href); }
   const c = e.target.closest("[data-copy]"); if (c) { e.preventDefault(); copy(c.dataset.copy); }
 });
-export async function api(path) {
-  const r = await fetch(path); const d = await r.json().catch(() => ({}));
+export async function api(path, body) {
+  const r = await fetch(path, body === undefined ? undefined : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }); const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(d.error || r.statusText); return d;
 }
 

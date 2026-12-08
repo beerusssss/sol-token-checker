@@ -1,6 +1,7 @@
 // GMGN-style pages: token tabs (trades / holders / traders), Trenches, Portfolio, settings.
 import { esc, usd, price, pc, age, ago, short, avatar, toast, api, haptic, num, pct, amt, $ } from "/util.js";
 import { quickSwap, settings, saveSettings, walletSheet, loadWallet, sheet } from "/trade-ui.js";
+import { mountOrders } from "/pro.js";
 
 const SOL_RAW = (s) => { const [i, f = ""] = String(s || "0").split("."); return BigInt((i || "0") + (f + "000000000").slice(0, 9)); };
 const TAG_LABEL = { dev: "DEV", creator: "DEV", sniper: "Sniper", bundler: "Bundler", smart_degen: "Smart", renowned: "KOL", kol: "KOL", rat_trader: "Insider", insider: "Insider", fresh_wallet: "Fresh", dex_bot: "Bot", whale: "Whale", top_holder: "Top", transfer_in: "Transfer in", bluechip_owner: "Bluechip", diamond_hands: "Diamond", paper_hands: "Paper" };
@@ -35,7 +36,7 @@ export function settingsSheet() {
 // ---------- token page tabs ----------
 export function tokenTabsHtml() {
   return `<section class="card ttabs" id="ttabs">
-    <div class="segs" id="tSegs">${[["trades", "Trades"], ["holders", "Holders"], ["traders", "Top traders"], ["safety", "Safety"], ["info", "Info"]].map(([k, l], i) => `<button data-k="${k}" class="${i === 0 ? "on" : ""}">${l}</button>`).join("")}</div>
+    <div class="segs" id="tSegs">${[["trades", "Trades"], ["holders", "Holders"], ["traders", "Top traders"], ["orders", "Orders"], ["safety", "Safety"], ["info", "Info"]].map(([k, l], i) => `<button data-k="${k}" class="${i === 0 ? "on" : ""}">${l}</button>`).join("")}</div>
     <div id="tBody"></div></section>`;
 }
 export function mountTokenTabs({ t, safetyHtml, infoHtml }) {
@@ -52,7 +53,10 @@ export function mountTokenTabs({ t, safetyHtml, infoHtml }) {
     if (k === "trades") return loadTrades(true);
     if (k === "holders") return loadHolders();
     if (k === "traders") return loadTraders();
+    if (k === "orders") return mountOrders(body(), { mint: t.address, meta: { [t.address]: { symbol: t.symbol, icon: t.icon } } });
   };
+  const onOrd = () => { if (!document.body.contains(root)) return window.removeEventListener("solscope:orders", onOrd); show("orders"); setTimeout(() => cur === "orders" && show("orders"), 8000); };
+  window.addEventListener("solscope:orders", onOrd);
   async function loadTrades(first) {
     if (cur !== "trades" || !document.body.contains(root)) return;
     if (!pair) { body().innerHTML = `<div class="empty">No pool yet, so no trade feed.</div>`; return; }
@@ -188,7 +192,9 @@ export async function renderPortfolio(view) {
         <div class="pfm"><b>${x.value != null ? usd(x.value) : "–"}</b>${pnlTxt(x)}</div>
         <div class="pfa"><button class="chip" data-sell="${esc(x.mint)}" data-p="50">50%</button><button class="chip dn" data-sell="${esc(x.mint)}" data-p="100">100%</button></div></div>`).join("") : `<div class="empty">No tokens in this wallet.</div>`}
       <div class="src">${esc(d.note || "")}</div></section>
+      <section class="card"><h3>Open limit orders</h3><div id="pfOrd"></div></section>
       <section class="card"><h3>Recent swaps</h3>${(d.recent || []).length ? d.recent.map((a) => `<a class="trow2" data-ext href="https://solscan.io/tx/${esc(a.tx)}"><span class="sd ${a.side}">${a.side === "buy" ? "Buy" : "Sell"}</span><span><b>${esc(a.symbol || short(a.token))}</b><small class="mute">${num(a.tok)}</small></span><span>${usd(a.usd)}</span><span class="mute">${ago(a.t)}</span></a>`).join("") : `<div class="empty">${d.activityError ? "Swap history busy, try refresh." : "No swaps found."}</div>`}</section>`;
+    mountOrders($("#pfOrd"), { meta: Object.fromEntries(toks.map((x) => [x.mint, { symbol: x.symbol, icon: x.icon }])) });
     $("#pfBody").onclick = (e) => {
       const b = e.target.closest("[data-sell]"); if (!b) return; const x = toks.find((t) => t.mint === b.dataset.sell); if (!x) return;
       const raw = BigInt(x.raw); const amt = b.dataset.p === "100" ? raw : raw / 2n; haptic("medium");

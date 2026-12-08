@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { computeSafety } from "./safety.js";
 import * as trade from "./trade.js";
 import * as analytics from "./analytics.js";
+import * as limit from "./limit.js";
 import { createMarket } from "./market.js";
 
 dns.setDefaultResultOrder("ipv4first");
@@ -127,8 +128,10 @@ async function dsTokens(addrs) {
   const out = [];
   for (let i = 0; i < addrs.length; i += 30) {
     const chunk = addrs.slice(i, i + 30);
-    const d = await cached("ds:tokens:" + chunk.join(","), 45e3, () => getJson(`${DS}/tokens/v1/solana/${chunk.join(",")}`));
-    if (Array.isArray(d)) out.push(...d);
+    try {
+      const d = await cached("ds:tokens:" + chunk.join(","), 45e3, () => getJson(`${DS}/tokens/v1/solana/${chunk.join(",")}`));
+      if (Array.isArray(d)) out.push(...d);
+    } catch (e) { console.warn("dexscreener tokens failed:", e.message); }
   }
   return out;
 }
@@ -304,6 +307,7 @@ const server = http.createServer(async (req, res) => {
     if (u.pathname === "/api/trenches") return send(res, 200, await market.trenches(), undefined, { "cache-control": "public, max-age=5" });
     if (u.pathname === "/api/wallet/activity") return send(res, 200, await market.activity(u.searchParams.get("addr")), undefined, NOSTORE);
     if (u.pathname === "/api/portfolio") return send(res, 200, await market.portfolio(u.searchParams.get("owner")), undefined, NOSTORE);
+    if (u.pathname === "/api/price") return send(res, 200, await market.prices(u.searchParams.get("ids")), undefined, { "cache-control": "public, max-age=10" });
     if (u.pathname === "/api/smart") return send(res, 200, await market.smart(u.searchParams.get("kind") === "kol" ? "kol" : "smart"), undefined, { "cache-control": "public, max-age=10" });
     if (u.pathname === "/api/trending") return send(res, 200, await apiTrending(), undefined, { "cache-control": "public, max-age=20" });
     if (u.pathname === "/api/new") return send(res, 200, await apiNew(), undefined, { "cache-control": "public, max-age=20" });
@@ -323,6 +327,13 @@ const server = http.createServer(async (req, res) => {
       try { analytics.logTrade(req, "swap", analytics.tradeInfoFromQuote(b.quoteResponse)); } catch {}
       return send(res, 200, r, undefined, NOSTORE);
     }
+    if (u.pathname === "/api/limit/create" && req.method === "POST") {
+      const b = await readBody(req); const r = await limit.create(b); limit.forgetOrders(b.maker);
+      try { analytics.logTrade(req, "limit", { side: b.side, mint: b.mint, solLamports: b.side === "buy" ? b.makingAmount : b.takingAmount, fee: false }); } catch {}
+      return send(res, 200, r, undefined, NOSTORE);
+    }
+    if (u.pathname === "/api/limit/cancel" && req.method === "POST") { const b = await readBody(req); const r = await limit.cancel(b); limit.forgetOrders(b.maker); return send(res, 200, r, undefined, NOSTORE); }
+    if (u.pathname === "/api/limit/orders") return send(res, 200, await limit.orders(u.searchParams.get("user"), u.searchParams.get("status")), undefined, NOSTORE);
     if (u.pathname === "/api/trade/simulate" && req.method === "POST") { const b = await readBody(req); return send(res, 200, await trade.simulate(b.tx), undefined, NOSTORE); }
     if (u.pathname === "/api/trade/send" && req.method === "POST") { const b = await readBody(req); return send(res, 200, await trade.send(b.tx), undefined, NOSTORE); }
     if (u.pathname === "/api/tokens") {

@@ -28,6 +28,7 @@ import { tradeCardHtml, mountTrade, loadWallet } from "/trade-ui.js";
 import { esc, usd, price, pc, age, short, avatar, toast, copy, openLink, api, haptic, num } from "/util.js";
 import * as pages from "/pages.js";
 import { chartCardHtml, mountChart } from "/chart.js";
+import * as pro from "/pro.js";
 // ---------- watchlist ----------
 const WL_KEY = "solscope.watchlist.v1";
 const wl = { get() { try { return JSON.parse(localStorage.getItem(WL_KEY)) || []; } catch { return []; } },
@@ -216,6 +217,8 @@ async function renderToken(addr) {
   const side = (k) => { const b = document.querySelector(`#trade [data-side="${k}"]`); if (b) b.click(); document.getElementById("trade").scrollIntoView({ behavior: "smooth", block: "start" }); haptic("medium"); };
   $("#tbBuy").onclick = () => side("buy"); $("#tbSell").onclick = () => side("sell");
   $("#starBtn").onclick = (e) => { const on = wl.toggle(t); e.currentTarget.classList.toggle("on", on); haptic("medium"); toast(on ? "Added to watchlist" : "Removed from watchlist"); };
+  $("#tLimit").onclick = () => { haptic(); pro.limitSheet(t, document.querySelector('#trade [data-side="sell"].on') ? "sell" : "buy"); };
+  $("#tAlert").onclick = () => { haptic(); pro.alertSheet(t); };
   $("#safeJump").onclick = (e) => { e.preventDefault(); tabs && tabs.show("safety"); $("#ttabs").scrollIntoView({ behavior: "smooth", block: "start" }); };
 }
 
@@ -244,22 +247,23 @@ async function renderFeeSetup() {
 }
 
 // ---------- router ----------
-const NAV = [["/", "home", "🔥", "Trending"], ["/trenches", "trenches", "⚡", "Trenches"], ["/portfolio", "portfolio", "💼", "Portfolio"]];
+const NAV = [["/", "home", "🔥", "Trending"], ["/trenches", "trenches", "⚡", "Trenches"], ["/smart", "smart", "🧠", "Smart"], ["/track", "track", "👁️", "Tracker"], ["/portfolio", "portfolio", "💼", "Portfolio"]];
 function paintNav(cur) {
   let n = document.getElementById("bnav");
   if (!n) { n = document.createElement("nav"); n.id = "bnav"; n.className = "bnav"; document.getElementById("app").appendChild(n); }
-  n.innerHTML = NAV.map(([href, k, ic, l]) => `<a href="#${href}" class="${cur === k ? "on" : ""}"><i>${ic}</i><span>${l}</span></a>`).join("") + `<a href="#" id="navSet"><i>⚙️</i><span>Settings</span></a>`;
-  document.getElementById("navSet").onclick = (e) => { e.preventDefault(); haptic(); pages.settingsSheet(); };
+  n.innerHTML = NAV.map(([href, k, ic, l]) => `<a href="#${href}" class="${cur === k ? "on" : ""}"><i>${ic}</i><span>${l}</span></a>`).join("");
 }
 function route() {
   const h = location.hash.slice(1) || "/";
   let m;
   document.body.classList.remove("ontoken");
-  const sec = h.startsWith("/trenches") ? "trenches" : h.startsWith("/portfolio") ? "portfolio" : h.startsWith("/t/") ? "token" : "home";
+  const sec = h.startsWith("/trenches") ? "trenches" : h.startsWith("/portfolio") ? "portfolio" : h.startsWith("/smart") ? "smart" : h.startsWith("/track") ? "track" : h.startsWith("/t/") ? "token" : "home";
   paintNav(sec);
-  const searchBox = document.getElementById("searchForm"); if (searchBox) searchBox.style.display = sec === "trenches" || sec === "portfolio" ? "none" : "";
+  const searchBox = document.getElementById("searchForm"); if (searchBox) searchBox.style.display = ["trenches", "portfolio", "smart", "track"].includes(sec) ? "none" : "";
   if (sec !== "token") window.scrollTo(0, 0);
   if (h.startsWith("/trenches")) { tg && tg.BackButton && tg.BackButton.hide(); return pages.renderTrenches(view); }
+  if (h.startsWith("/smart")) { tg && tg.BackButton && tg.BackButton.hide(); return pro.renderSmart(view); }
+  if (h.startsWith("/track")) { tg && tg.BackButton && tg.BackButton.hide(); return pro.renderTracker(view); }
   if (h.startsWith("/portfolio")) { tg && tg.BackButton && tg.BackButton.hide(); return pages.renderPortfolio(view); }
   if ((m = h.match(/^\/t\/(?:sol\/)?([1-9A-HJ-NP-Za-km-z]{32,44})/))) return renderToken(m[1]);
   if ((m = h.match(/^\/s\/(.+)/))) return renderSearch(decodeURIComponent(m[1]));
@@ -268,6 +272,8 @@ function route() {
   renderHome();
 }
 window.addEventListener("hashchange", route);
+{ const g = document.getElementById("setBtn"); if (g) g.onclick = () => { haptic(); pages.settingsSheet(); }; }
+pro.startWatchers();
 // deep link from Telegram: t.me/bot/app?startapp=<address>
 try { const sp = tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param; if (sp && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(sp) && !location.hash) location.hash = "#/t/" + sp; } catch {}
 // returning from a Phantom deeplink (?phantom=connect|sign&t=<token>)

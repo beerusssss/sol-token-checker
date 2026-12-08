@@ -203,6 +203,28 @@ export function createMarket({ gmgn, cached: cachedRaw, getJson, dsTokens, bestP
       return { sol: bal?.value ?? 0, tokens: [...m.values()].map((x) => ({ ...x, raw: x.raw.toString() })) };
     });
   }
+  async function jupPrices(mints) {
+    const out = {};
+    for (let i = 0; i < mints.length; i += 50) {
+      const chunk = mints.slice(i, i + 50);
+      try {
+        const d = await cachedRaw("jup:price:" + chunk.join(","), 30e3, () => getJson("https://lite-api.jup.ag/price/v3?ids=" + chunk.join(",")));
+        if (d && typeof d === "object") Object.assign(out, d);
+      } catch {}
+    }
+    return out;
+  }
+  async function jupMeta(mints) {
+    const out = {};
+    for (let i = 0; i < Math.min(mints.length, 100); i += 50) {
+      const chunk = mints.slice(i, i + 50);
+      try {
+        const d = await cachedRaw("jup:meta:" + chunk.join(","), 600e3, () => getJson("https://lite-api.jup.ag/tokens/v2/search?query=" + chunk.join(",")));
+        if (Array.isArray(d)) for (const x of d) if (x && x.id) out[x.id] = { symbol: x.symbol || null, name: x.name || null, icon: x.icon || null };
+      } catch {}
+    }
+    return out;
+  }
   async function portfolio(owner) {
     if (!ADDR.test(owner || "")) throw bad("invalid wallet");
     const [h, act] = await Promise.all([holdingsRpc(owner).catch((e) => ({ error: e.message })), activity(owner)]);
@@ -211,6 +233,11 @@ export function createMarket({ gmgn, cached: cachedRaw, getJson, dsTokens, bestP
     let pairs = []; try { pairs = bestPairs(await dsTokens(mints)); } catch {}
     const pm = new Map(pairs.map((p) => [p.baseToken.address, p]));
     let solPrice = null; try { const sp = bestPairs(await dsTokens([SOL]))[0]; solPrice = Number(sp?.priceUsd) || null; } catch {}
+    // Fallback prices from Jupiter Price v3 (keyless) for anything DexScreener missed
+    const missing = mints.filter((m) => !Number(pm.get(m)?.priceUsd));
+    if (!solPrice) missing.push(SOL);
+    const [jp, jm] = await Promise.all([missing.length ? jupPrices(missing) : {}, jupMeta(mints.filter((m) => !pm.get(m)?.baseToken?.symbol))]);
+    if (!solPrice && jp[SOL]) solPrice = jp[SOL].usdPrice || null;
     const flows = new Map(); // token -> { bought, sold, boughtTok, soldTok, n }
     for (const a of act.items) {
       const f = flows.get(a.token) || { bought: 0, sold: 0, boughtTok: 0, soldTok: 0, n: 0 };
@@ -218,11 +245,11 @@ export function createMarket({ gmgn, cached: cachedRaw, getJson, dsTokens, bestP
       f.n++; flows.set(a.token, f);
     }
     const tokens = h.tokens.filter((t) => t.mint !== SOL).map((t) => {
-      const p = pm.get(t.mint); const amount = Number(BigInt(t.raw)) / 10 ** t.decimals; const price = Number(p?.priceUsd) || null;
+      const p = pm.get(t.mint); const amount = Number(BigInt(t.raw)) / 10 ** t.decimals; const price = Number(p?.priceUsd) || Number(jp[t.mint]?.usdPrice) || null;
       const value = price ? amount * price : null; const f = flows.get(t.mint);
       let pnl = null, pnlPct = null, avg = null;
       if (f && f.bought > 0 && value !== null) { pnl = value + f.sold - f.bought; pnlPct = pnl / f.bought; avg = f.boughtTok ? f.bought / f.boughtTok : null; }
-      return { mint: t.mint, raw: t.raw, decimals: t.decimals, amount, price, value, symbol: p?.baseToken?.symbol || null, name: p?.baseToken?.name || null, icon: p?.info?.imageUrl || null,
+      return { mint: t.mint, raw: t.raw, decimals: t.decimals, amount, price, value, symbol: p?.baseToken?.symbol || jm[t.mint]?.symbol || null, name: p?.baseToken?.name || jm[t.mint]?.name || null, icon: p?.info?.imageUrl || jm[t.mint]?.icon || null,
         h24: p?.priceChange?.h24 ?? null, liq: p?.liquidity?.usd ?? null, pnl, pnlPct, avg, bought: f?.bought ?? null, sold: f?.sold ?? null };
     }).sort((a, b) => (b.value ?? -1) - (a.value ?? -1));
     const total = tokens.reduce((s, t) => s + (t.value || 0), 0) + (solPrice ? (h.sol / 1e9) * solPrice : 0);
@@ -246,5 +273,12 @@ export function createMarket({ gmgn, cached: cachedRaw, getJson, dsTokens, bestP
     });
   }
 
-  return { kline, trades, holders, traders, trenches, activity, portfolio, smart, TAGS };
+  async function prices(ids) {
+    const mints = [...new Set(String(ids || "").split(",").filter((m) => ADDR.test(m)))].slice(0, 50);
+    if (!mints.length) throw bad("no valid ids");
+    const d = await jupPrices(mints); const out = {};
+    for (const m of mints) out[m] = d[m] && d[m].usdPrice != null ? { price: d[m].usdPrice, h24: d[m].priceChange24h ?? null } : null;
+    return { prices: out, updated: Date.now() };
+  }
+  return { kline, trades, holders, traders, trenches, activity, portfolio, smart, prices, TAGS };
 }

@@ -306,3 +306,30 @@ body.ontoken .tbar{display:flex} .tbar .btn.big{margin:0;padding:12px}
 .ttabs .chart{height:360px;border-radius:12px;overflow:hidden}
 #toast{bottom:calc(92px + var(--safe-b))}
 #ttabs,#kc{scroll-margin-top:64px}
+/* ---------- v4: limit orders, smart money, tracker, alerts ---------- */
+.topr{display:flex;align-items:center;gap:8px}
+.gear{width:34px;height:34px;border-radius:99px;border:1px solid var(--line);background:var(--bg2);font-size:15px;display:flex;align-items:center;justify-content:center}
+.trx{display:grid;grid-template-columns:1fr auto;gap:8px;margin-top:8px} .trx .btn{margin:0;padding:10px 12px;font-size:13px}
+.inrow .pills.sm button{padding:4px 7px;font-size:11px}
+.setf .pills{flex-wrap:wrap}
+.orow{display:grid;grid-template-columns:auto 1fr auto auto;gap:8px;align-items:center;padding:9px 0;border-top:1px solid rgba(255,255,255,.05);font-size:12.5px}
+.orow:first-child{border-top:0} .orow .sd{font-size:11px;white-space:nowrap}
+.orow .ot{display:flex;flex-direction:column;min-width:0} .orow .ot b,.orow .ot small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.orow .hp{display:flex;flex-direction:column;align-items:flex-end;text-align:right} .orow small{font-size:10.5px}
+.orow .chip{padding:5px 9px;font-size:11.5px}
+.chip.dn{color:var(--red)}
+.feed{padding:4px 12px}
+.frow{display:grid;grid-template-columns:34px 1fr auto;gap:9px;align-items:center;padding:10px 0;border-top:1px solid rgba(255,255,255,.05)}
+.frow:first-child{border-top:0}
+.av.sm{width:34px;height:34px;border-radius:50%;font-size:12px}
+.fm{min-width:0;display:flex;flex-direction:column;gap:3px}
+.fl1{display:flex;align-items:center;gap:5px;font-size:12.5px;min-width:0} .fl1 b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:46%} .fl1 .mute{margin-left:auto;font-size:11px;flex:none}
+.fl2{display:flex;align-items:center;gap:4px;font-size:12.5px;min-width:0;white-space:nowrap;overflow:hidden}
+.fl2 .ti{width:16px;height:16px;border-radius:50%;object-fit:cover}
+.fa{display:flex;flex-direction:column;gap:5px;align-items:stretch} .fa .qb{padding:6px 10px;font-size:12px} .fa .chip{padding:5px 8px;font-size:11px;text-align:center}
+.h3row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px} .h3row h3{margin:0}
+.twal{border:1px solid var(--line);border-radius:12px;padding:8px 10px;margin:8px 0;background:var(--bg2)}
+.twh{display:flex;align-items:center;gap:8px} .twh b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis} .twh .chip{padding:3px 8px}
+.twb .frow{padding:8px 0}
+.empty.sm{padding:10px;font-size:12px}
+#trkA,#trkL{font-size:15px} .inrow .btn{margin:0;padding:7px 14px}
