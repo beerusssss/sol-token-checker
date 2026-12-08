@@ -71,6 +71,8 @@ async function checkFee() {
 }
 checkFee(); setInterval(checkFee, 10 * 60e3).unref();
 export function feeStatus() { return { ...fee }; }
+let lastRecheck = 0;
+export async function recheckFee() { if (Date.now() - lastRecheck > 10e3) { lastRecheck = Date.now(); await checkFee(); } return feeStatus(); }
 
 // ---------- Jupiter ----------
 // Keyless Jupiter endpoints are rate-limited per IP; retry once and fall back between the two public hosts.

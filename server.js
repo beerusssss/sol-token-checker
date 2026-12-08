@@ -288,6 +288,7 @@ const server = http.createServer(async (req, res) => {
     if (u.pathname === "/api/new") return send(res, 200, await apiNew(), undefined, { "cache-control": "public, max-age=20" });
     if (u.pathname === "/api/search") return send(res, 200, await apiSearch(u.searchParams.get("q")), undefined, { "cache-control": "public, max-age=20" });
     if (u.pathname === "/api/rpc" && req.method === "POST") return send(res, 200, await trade.rpcProxy(await readBody(req)), undefined, NOSTORE);
+    if (u.pathname === "/api/trade/fee-status") { const f = req.method === "POST" ? await trade.recheckFee() : trade.feeStatus(); return send(res, 200, { enabled: f.enabled, bps: f.bps, wallet: f.wallet, account: f.wallet ? trade.ataOf(f.wallet, trade.SOL_MINT) : null, reason: f.reason }, undefined, NOSTORE); }
     if (u.pathname === "/api/trade/config") { const f = trade.feeStatus(); return send(res, 200, { fee: { enabled: f.enabled, bps: f.bps, reason: f.reason }, solMint: trade.SOL_MINT }, undefined, NOSTORE); }
     if (u.pathname === "/api/trade/quote") return send(res, 200, await trade.quote({ side: u.searchParams.get("side"), mint: u.searchParams.get("mint"), amount: u.searchParams.get("amount"), slippage: u.searchParams.get("slippage"), user: u.searchParams.get("user") }), undefined, NOSTORE);
     if (u.pathname === "/api/trade/balances") return send(res, 200, await trade.balances(u.searchParams.get("owner"), u.searchParams.get("mint")), undefined, NOSTORE);

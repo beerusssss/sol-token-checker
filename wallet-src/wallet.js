@@ -1,7 +1,7 @@
 // SolScope wallet layer (non-custodial). Bundled with esbuild into public/vendor/wallet.js.
 // Never creates, stores or asks for private keys / seed phrases. Users sign in their own wallet.
 import { Buffer } from "buffer";
-import { Connection, VersionedTransaction, PublicKey } from "@solana/web3.js";
+import { Connection, VersionedTransaction, PublicKey, TransactionInstruction, TransactionMessage, SystemProgram } from "@solana/web3.js";
 import { WalletReadyState, isWalletAdapterCompatibleStandardWallet } from "@solana/wallet-adapter-base";
 import { PhantomWalletAdapter } from "@solana/wallet-adapter-phantom";
 import { SolflareWalletAdapter } from "@solana/wallet-adapter-solflare";
@@ -131,6 +131,20 @@ const api = {
     if (state.kind === "phantom-deeplink") phantomDeeplink.disconnect();
     if (state.adapter) try { await state.adapter.disconnect(); } catch {}
     state.adapter = null; state.publicKey = null; state.kind = null; emit();
+  },
+  // Build an unsigned tx that creates (idempotently) the wSOL associated token account of `owner`; payer = connected wallet.
+  async buildCreateWsolAtaTx(owner) {
+    if (!state.publicKey) throw new Error("Connect a wallet first");
+    const ATA = new PublicKey("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"), TOKEN = new PublicKey("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"), MINT = new PublicKey("So11111111111111111111111111111111111111112");
+    const own = new PublicKey(owner);
+    const [ata] = PublicKey.findProgramAddressSync([own.toBuffer(), TOKEN.toBuffer(), MINT.toBuffer()], ATA);
+    const ix = new TransactionInstruction({ programId: ATA, data: Buffer.from([1]), keys: [
+      { pubkey: state.publicKey, isSigner: true, isWritable: true }, { pubkey: ata, isSigner: false, isWritable: true },
+      { pubkey: own, isSigner: false, isWritable: false }, { pubkey: MINT, isSigner: false, isWritable: false },
+      { pubkey: SystemProgram.programId, isSigner: false, isWritable: false }, { pubkey: TOKEN, isSigner: false, isWritable: false } ] });
+    const { blockhash } = await connection.getLatestBlockhash("confirmed");
+    const msg = new TransactionMessage({ payerKey: state.publicKey, recentBlockhash: blockhash, instructions: [ix] }).compileToV0Message();
+    return { tx: Buffer.from(new VersionedTransaction(msg).serialize()).toString("base64"), ata: ata.toBase58() };
   },
   // Sign + send a base64 v0 transaction from Jupiter. For deeplink sessions this redirects to Phantom and never returns.
   async signAndSend(base64Tx, returnToken) {

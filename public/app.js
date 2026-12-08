@@ -268,12 +268,37 @@ async function renderToken(addr) {
   $("#safeJump").onclick = (e) => { e.preventDefault(); $("#safety").scrollIntoView({ behavior: "smooth", block: "start" }); };
 }
 
+// ---------- fee setup (owner tool: creates FEE_WALLET's wSOL token account so the 0.5% fee can be collected) ----------
+async function renderFeeSetup() {
+  tg && tg.BackButton && tg.BackButton.show();
+  view.innerHTML = `<a class="back" href="#/">‹ Back</a><section class="card"><h3>Platform fee setup</h3><div id="fs">Loading…</div></section>`;
+  const paint = async (recheck) => {
+    const f = await fetch("/api/trade/fee-status", { method: recheck ? "POST" : "GET" }).then((r) => r.json());
+    const el = $("#fs");
+    if (!f.wallet) { el.innerHTML = `<p>FEE_WALLET is not set on the server yet. Swaps work with no fee.</p>`; return; }
+    el.innerHTML = `<div class="qbox"><div class="qrow"><span>Fee</span><b>${f.bps / 100}% (Phí nền tảng)</b></div><div class="qrow"><span>Fee wallet</span><b>${esc(f.wallet)}</b></div><div class="qrow"><span>wSOL fee account</span><b>${esc(f.account)}</b></div><div class="qrow"><span>Status</span><b style="color:${f.enabled ? "var(--green)" : "var(--yellow)"}">${f.enabled ? "Active" : "Not active: " + esc(f.reason)}</b></div></div>
+      ${f.enabled ? "" : `<p class="tnote" style="text-align:left">One-time step: create the wrapped-SOL token account for the fee wallet (≈ 0.00204 SOL refundable rent + network fee). Any wallet can pay for it; the account always belongs to the fee wallet.</p><button class="btn pri big" id="fsGo">Connect wallet & create fee account</button>`}
+      <button class="btn big" id="fsRe">Re-check</button><div id="fsRes"></div>`;
+    $("#fsRe").onclick = () => paint(true);
+    const go = $("#fsGo"); if (go) go.onclick = async () => {
+      const w = await loadWallet();
+      if (!w.status().connected) { const names = w.list().filter((x) => x.installed); if (!names.length) { toast("Open this page in your wallet's browser (Phantom/Solflare)"); return; } await w.connect(names[0].name); }
+      const { tx } = await w.buildCreateWsolAtaTx(f.wallet);
+      const sig = await w.signAndSend(tx, null);
+      $("#fsRes").innerHTML = `<div class="res pend"><b>Submitted</b><a href="https://solscan.io/tx/${sig}" target="_blank" rel="noopener">View on Solscan ↗</a></div>`;
+      setTimeout(() => paint(true), 15000);
+    };
+  };
+  paint(true).catch((e) => ($("#fs").textContent = e.message));
+}
+
 // ---------- router ----------
 function route() {
   const h = location.hash.slice(1) || "/";
   let m;
   if ((m = h.match(/^\/t\/([1-9A-HJ-NP-Za-km-z]{32,44})/))) return renderToken(m[1]);
   if ((m = h.match(/^\/s\/(.+)/))) return renderSearch(decodeURIComponent(m[1]));
+  if (h.startsWith("/fee-setup")) return renderFeeSetup();
   $("#q").value = "";
   renderHome();
 }
