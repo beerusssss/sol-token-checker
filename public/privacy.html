@@ -13,14 +13,25 @@ p,li{color:#c4ccd8}a{color:#a98bff}.mute{color:#8592a6;font-size:13px}
 <a class="top" href="/"><img src="/icons/icon-192.png" alt=""><b>SolScope</b></a>
 <h1>Privacy Policy</h1>
 <p class="mute">Last updated: 8 December 2026</p>
-<p>SolScope ("the app") is a free, read-only tool for viewing public information about Solana tokens. This policy explains what data the app handles. It applies to the website at sol-token-checker.onrender.com and to the SolScope Android app, which shows the same website.</p>
+<p>SolScope ("the app") is a free tool for viewing public information about Solana tokens, with optional non-custodial swaps through your own wallet. This policy explains what data the app handles. It applies to the website at sol-token-checker.onrender.com and to the SolScope Android app, which shows the same website.</p>
 
 <h2>No account, no personal data</h2>
 <ul>
-<li>You do not need an account. There is no sign-up, login, or wallet connection.</li>
+<li>You do not need an account. There is no sign-up or login. Connecting a wallet is optional and only needed for swaps.</li>
 <li>We do not collect, store, sell or share personal data such as your name, email address, phone number, contacts, location, or device identifiers.</li>
 <li>The app contains no advertising and no analytics or tracking SDKs.</li>
 </ul>
+
+<h2>Wallet connection and swaps (non-custodial)</h2>
+<ul>
+<li>If you choose to trade, you connect your <b>own</b> wallet (for example Phantom, Solflare or Backpack). SolScope never creates, stores, or asks for your private key or seed phrase, and never holds your funds.</li>
+<li>When connected, the app uses your <b>public</b> wallet address to show your SOL and token balances and to build swap transactions. Your address is sent to our server, to Jupiter, and to a Solana RPC provider only for these requests. We do not store it or link it to you.</li>
+<li>Every swap is a transaction that you review and sign in your own wallet. Swaps are executed on the public Solana blockchain, where transactions are permanently public.</li>
+<li>For the Phantom mobile connection, the app stores a temporary encryption key and Phantom session token in your device's local storage so your wallet can reply to the app. It is not a wallet key and cannot move funds. Disconnecting removes the session.</li>
+</ul>
+
+<h2>Fees</h2>
+<p>Swaps include a <b>platform fee of 0.5%</b> of the trade, paid in SOL to SolScope's fee wallet as part of the same transaction. The fee is shown in the quote ("Phí nền tảng 0.5%") before you sign. Solana network fees and the optional priority fee you choose are paid to the network, not to SolScope. Jupiter and liquidity pools may charge their own pool fees, which are reflected in the quoted price.</p>
 
 <h2>Data stored on your device</h2>
 <p>Your watchlist (the token addresses you star) and your last selected tab are saved only in your browser's local storage on your device. They are never sent to us. You can delete them at any time by removing tokens from the watchlist or clearing the app's storage or browser data. The app also caches its own files on your device so it can open while offline.</p>
@@ -29,11 +40,14 @@ p,li{color:#c4ccd8}a{color:#a98bff}.mute{color:#8592a6;font-size:13px}
 <p>When you search or open a token, the token address or search text is sent to our server, which fetches public market data and returns it to you. Our server does not link these requests to you and keeps them only in a short-lived memory cache (about one minute) to reduce load. Like any web server, our hosting provider (Render) may keep standard technical logs such as IP address and request time for security and operations.</p>
 
 <h2>Third-party services</h2>
-<p>Our server requests public token data from these services. They receive the token address or search text from our server, not your personal data:</p>
+<p>Our server requests public token data from these services. They receive the token address or search text from our server (and, for swaps, your public wallet address):</p>
 <ul>
 <li><b>DexScreener</b> (api.dexscreener.com): prices, pairs, volume, liquidity, and the embedded price chart. The chart is loaded directly from dexscreener.com in your app, so DexScreener's own <a href="https://docs.dexscreener.com/" rel="noopener">terms and privacy policy</a> apply to it.</li>
 <li><b>GMGN</b> (openapi.gmgn.ai): token security, holder and social data.</li>
 <li><b>RugCheck</b> (api.rugcheck.xyz): token risk summaries.</li>
+<li><b>Jupiter</b> (api.jup.ag): swap quotes and unsigned swap transactions (receives the token pair, amount and your public wallet address when you trade).</li>
+<li><b>Solana RPC provider</b> (public Solana RPC by default): balances, sending your signed transaction, and confirmation status.</li>
+<li><b>Your wallet app</b> (Phantom, Solflare, Backpack, or another): its own privacy policy applies to what it does.</li>
 </ul>
 <p>Token icons may load from DexScreener or GMGN image servers. Link icons load from Google's favicon service. When you tap an outside link (X, Telegram, a website, Solscan, GMGN, pump.fun), that site's own privacy policy applies.</p>
 
@@ -41,7 +55,7 @@ p,li{color:#c4ccd8}a{color:#a98bff}.mute{color:#8592a6;font-size:13px}
 <p>The app is not directed to children under 18 and does not knowingly collect any data from children.</p>
 
 <h2>Not financial advice</h2>
-<div class="box"><p style="margin:0">SolScope shows publicly available data and automated risk checks for information only. Nothing in the app is financial, investment, or trading advice, or a recommendation to buy or sell any token. Safety scores are automated, can be wrong or out of date, and cannot detect every scam. Crypto tokens are highly risky and you can lose all the money you put in. Always do your own research. SolScope does not offer trading, wallets, or payments.</p></div>
+<div class="box"><p style="margin:0">SolScope shows publicly available data and automated risk checks for information only. Nothing in the app is financial, investment, or trading advice, or a recommendation to buy or sell any token. Safety scores are automated, can be wrong or out of date, and cannot detect every scam. Crypto tokens are highly risky and you can lose all the money you put in. Always do your own research. SolScope is non-custodial: it does not hold funds, run a wallet, or execute trades for you. Swaps are your own decision, signed in your own wallet, and are final once confirmed on-chain.</p></div>
 
 <h2>Changes</h2>
 <p>If this policy changes, we will update this page and the "Last updated" date.</p>

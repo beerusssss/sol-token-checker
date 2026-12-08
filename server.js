@@ -7,6 +7,7 @@ import dns from "node:dns";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { computeSafety } from "./safety.js";
+import * as trade from "./trade.js";
 
 dns.setDefaultResultOrder("ipv4first");
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -256,6 +257,7 @@ async function apiToken(addr) {
       pairs: all.slice(0, 8).map(p => ({ address: p.pairAddress, dex: p.dexId, quote: p.quoteToken?.symbol, liq: p.liquidity?.usd ?? null, vol24: p.volume?.h24 ?? null, price: Number(p.priceUsd) || null, url: p.url })),
       socials,
       creator: info?.dev?.creator_address || null,
+      decimals: Number.isFinite(Number(info?.decimals)) && info?.decimals !== null ? Number(info.decimals) : await trade.mintDecimals(addr).catch(() => null),
     };
     const safety = computeSafety({ token, info, sec, rc, listItem, mainPair: main });
     if (!main || !info || !sec) setTimeout(() => cache.delete("api:token:" + addr), 8e3); // partial data: refetch soon
@@ -269,13 +271,29 @@ function send(res, code, body, type = "application/json; charset=utf-8", extra =
   res.writeHead(code, { "content-type": type, "x-content-type-options": "nosniff", ...extra });
   res.end(typeof body === "string" || Buffer.isBuffer(body) ? body : JSON.stringify(body));
 }
+function readBody(req, limit = 200_000) {
+  return new Promise((resolve, reject) => {
+    let n = 0; const chunks = [];
+    req.on("data", (c) => { n += c.length; if (n > limit) { reject(Object.assign(new Error("body too large"), { status: 413 })); req.destroy(); } else chunks.push(c); });
+    req.on("end", () => { try { resolve(JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}")); } catch { reject(Object.assign(new Error("invalid JSON"), { status: 400 })); } });
+    req.on("error", reject);
+  });
+}
+const NOSTORE = { "cache-control": "no-store" };
 const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, "http://x");
   try {
-    if (u.pathname === "/healthz") return send(res, 200, { ok: true, gmgn: { ...gmgnStatus, pausedFor: Math.max(0, gmgnPausedUntil - Date.now()) }, uptime: process.uptime() | 0 });
+    if (u.pathname === "/healthz") return send(res, 200, { ok: true, fee: (({ enabled, bps, reason }) => ({ enabled, bps, reason }))(trade.feeStatus()), gmgn: { ...gmgnStatus, pausedFor: Math.max(0, gmgnPausedUntil - Date.now()) }, uptime: process.uptime() | 0 });
     if (u.pathname === "/api/trending") return send(res, 200, await apiTrending(), undefined, { "cache-control": "public, max-age=20" });
     if (u.pathname === "/api/new") return send(res, 200, await apiNew(), undefined, { "cache-control": "public, max-age=20" });
     if (u.pathname === "/api/search") return send(res, 200, await apiSearch(u.searchParams.get("q")), undefined, { "cache-control": "public, max-age=20" });
+    if (u.pathname === "/api/rpc" && req.method === "POST") return send(res, 200, await trade.rpcProxy(await readBody(req)), undefined, NOSTORE);
+    if (u.pathname === "/api/trade/config") { const f = trade.feeStatus(); return send(res, 200, { fee: { enabled: f.enabled, bps: f.bps, reason: f.reason }, solMint: trade.SOL_MINT }, undefined, NOSTORE); }
+    if (u.pathname === "/api/trade/quote") return send(res, 200, await trade.quote({ side: u.searchParams.get("side"), mint: u.searchParams.get("mint"), amount: u.searchParams.get("amount"), slippage: u.searchParams.get("slippage"), user: u.searchParams.get("user") }), undefined, NOSTORE);
+    if (u.pathname === "/api/trade/balances") return send(res, 200, await trade.balances(u.searchParams.get("owner"), u.searchParams.get("mint")), undefined, NOSTORE);
+    if (u.pathname === "/api/trade/swap" && req.method === "POST") return send(res, 200, await trade.buildSwap(await readBody(req)), undefined, NOSTORE);
+    if (u.pathname === "/api/trade/simulate" && req.method === "POST") { const b = await readBody(req); return send(res, 200, await trade.simulate(b.tx), undefined, NOSTORE); }
+    if (u.pathname === "/api/trade/send" && req.method === "POST") { const b = await readBody(req); return send(res, 200, await trade.send(b.tx), undefined, NOSTORE); }
     if (u.pathname === "/api/tokens") {
       const ids = (u.searchParams.get("ids") || "").split(",").filter((a) => SOL_ADDR.test(a)).slice(0, 60);
       const items = ids.length ? bestPairs(await dsTokens(ids)).map((p) => slimPair(p, { q: quickFlags(p.baseToken.address) })) : [];

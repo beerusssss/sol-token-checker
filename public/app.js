@@ -25,6 +25,7 @@ if (tg) {
 }
 const haptic = (t = "light") => { try { tg && tg.HapticFeedback && tg.HapticFeedback.impactOccurred(t); } catch {} };
 
+import { tradeCardHtml, mountTrade, loadWallet } from "/trade-ui.js";
 // ---------- utils ----------
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 function usd(n, d = 2) {
@@ -230,6 +231,7 @@ async function renderToken(addr) {
     <a class="card" href="#safety" style="display:flex;align-items:center;gap:10px;padding:11px 14px" id="safeJump">
       <span class="pc ${s.level === "green" ? "up" : s.level === "red" ? "dn" : ""}" style="${s.level === "yellow" ? "color:var(--yellow);background:rgba(255,194,75,.12)" : ""};font-size:13px">${s.score}/100</span>
       <b style="flex:1">${esc(s.summary)}</b><span style="color:var(--mute)">View ›</span></a>
+    ${tradeCardHtml()}
     ${chart ? `<section class="card chart"><iframe src="${chart}" title="Price chart" loading="lazy" allow="clipboard-write"></iframe></section>` : `<section class="card"><div class="empty">No DEX chart yet${isPump ? " (still on bonding curve)" : ""}.</div></section>`}
     <section class="card"><h3>Stats</h3>
       <div class="grid">
@@ -261,6 +263,7 @@ async function renderToken(addr) {
     ${safetyHtml(s, d.sources)}
     ${t.pairs && t.pairs.length ? `<section class="card pairs"><h3>Pairs</h3>${t.pairs.map((p) => `<a class="pr" data-ext href="${esc(p.url)}"><b>${esc(p.dex)} · ${esc(t.symbol)}/${esc(p.quote)}</b><span>Liq ${usd(p.liq, 0)} · Vol ${usd(p.vol24, 0)}</span></a>`).join("")}</section>` : ""}
     <p class="note">Updated ${new Date(d.updated).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} · Not financial advice</p>`;
+  mountTrade(t, s).catch((e) => console.error(e));
   $("#starBtn").onclick = (e) => { const on = wl.toggle(t); e.currentTarget.classList.toggle("on", on); haptic("medium"); toast(on ? "Added to watchlist" : "Removed from watchlist"); };
   $("#safeJump").onclick = (e) => { e.preventDefault(); $("#safety").scrollIntoView({ behavior: "smooth", block: "start" }); };
 }
@@ -277,7 +280,12 @@ function route() {
 window.addEventListener("hashchange", route);
 // deep link from Telegram: t.me/bot/app?startapp=<address>
 try { const sp = tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param; if (sp && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(sp) && !location.hash) location.hash = "#/t/" + sp; } catch {}
-route();
+// returning from a Phantom deeplink (?phantom=connect|sign&t=<token>)
+(async () => {
+  const sp = new URLSearchParams(location.search);
+  if (sp.get("phantom")) { try { const w = await loadWallet(); window.__phantomResult = w.phantomDeeplink.handleRedirect(); } catch (e) { console.error(e); } }
+  route();
+})();
 setInterval(() => { if (!location.hash || location.hash === "#/") { if (document.visibilityState === "visible" && state.tab !== "watch") { delete state.data[state.tab]; loadList(); } } }, 60e3);
 
 if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));

@@ -18,3 +18,20 @@ Mobile-first, DexScreener-style Solana token checker with a rug/X safety score. 
 ```
 npm start   # PORT defaults to 3000, Node >= 20, no dependencies
 ```
+
+## Trading (non-custodial)
+- Token page has a Buy/Sell panel: SOL presets (0.1 / 0.5 / 1 / custom), sell 25 / 50 / 100%, slippage (Auto or 1–5%), priority fee (Normal / Fast / Turbo), balances, quote (output, minimum, price impact, route), risk warnings, a confirm step, and a Solscan link.
+- Wallets: Solana Wallet Adapter (Phantom, Solflare, Wallet Standard wallets such as Backpack), Solana Mobile Wallet Adapter on Android, Phantom deeplinks (connect + signTransaction) and "open in Phantom/Solflare browser" for Telegram and mobile browsers. Keys never leave the user's wallet.
+- Backend: Jupiter Swap API (`/swap/v1/quote` + `/swap/v1/swap`), an RPC proxy limited to read/send methods.
+- Wallet bundle: `npm run build` (esbuild) writes `public/vendor/wallet.js` (committed).
+
+### Environment
+| Var | Default | Purpose |
+|---|---|---|
+| `SOLANA_RPC_URL` | `https://api.mainnet-beta.solana.com` | RPC for balances, simulate, send |
+| `FEE_WALLET` | unset | Public wallet that receives the platform fee. Unset = no fee. |
+| `PLATFORM_FEE_BPS` | `50` | 0.5% |
+| `JUP_API_BASE` | `https://api.jup.ag/swap/v1` | Jupiter endpoint |
+| `JUP_API_KEY` | unset | Optional Jupiter portal key (sent as `x-api-key`) |
+
+**Fee activation:** the fee is collected in SOL into the **wrapped-SOL associated token account** of `FEE_WALLET`. That account must exist; the server checks it on start and every 10 minutes and only adds the fee when it does (`/healthz` shows `fee.enabled`). No Jupiter referral account is needed for the Swap API.
