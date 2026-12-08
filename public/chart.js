@@ -1,3 +1,4 @@
+import { gtKline } from "/gt.js";
 // SolScope candlestick chart (TradingView lightweight-charts v4, Apache-2.0). Data from /api/kline.
 const $ = (s, el = document) => el.querySelector(s);
 const RES = ["1s", "1m", "5m", "15m", "1h", "4h", "1d"];
@@ -82,8 +83,9 @@ export async function mountChart({ token, pair, getMarkers, fallbackHtml }) {
     if (!document.body.contains(root)) { chart.remove(); return; }
     if (reset) { firstFit = true; $("#kMsg").textContent = "Loading…"; $("#kMsg").style.display = ""; chart.applyOptions({ timeScale: { secondsVisible: res === "1s" } }); }
     try {
-      const r = await fetch(`/api/kline?addr=${token.address}${pair ? "&pair=" + pair : ""}&res=${res}`).then((x) => x.json());
+      let r = await fetch(`/api/kline?addr=${token.address}${pair ? "&pair=" + pair : ""}&res=${res}`).then((x) => x.json());
       if (my !== seq) return;
+      if (!(r.candles || []).length && pair) { try { const g = await gtKline(token.address, pair, res); if (g.candles.length) r = g; } catch {} if (my !== seq) return; }
       data = (r.candles || []).filter((c) => c && c.o != null && c.t);
       $("#kSrc").textContent = r.source ? `${res} candles · ${r.source === "gmgn" ? "GMGN" : r.source === "geckoterminal" ? "GeckoTerminal" : "built from recent trades"} · Charts by TradingView` : "";
       if (!data.length) { $("#kMsg").innerHTML = `No ${res} candles (${r.error ? "source busy" : "no trades"}).${fallbackHtml ? "" : ""}`; $("#kMsg").style.display = ""; candles.setData([]); vol.setData([]); }

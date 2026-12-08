@@ -2,6 +2,7 @@
 import { esc, usd, price, pc, age, ago, short, avatar, toast, api, haptic, num, pct, amt, $ } from "/util.js";
 import { quickSwap, settings, saveSettings, walletSheet, loadWallet, sheet } from "/trade-ui.js";
 import { mountOrders } from "/pro.js";
+import { gtTrades } from "/gt.js";
 
 const SOL_RAW = (s) => { const [i, f = ""] = String(s || "0").split("."); return BigInt((i || "0") + (f + "000000000").slice(0, 9)); };
 const TAG_LABEL = { dev: "DEV", creator: "DEV", sniper: "Sniper", bundler: "Bundler", smart_degen: "Smart", renowned: "KOL", kol: "KOL", rat_trader: "Insider", insider: "Insider", fresh_wallet: "Fresh", dex_bot: "Bot", whale: "Whale", top_holder: "Top", transfer_in: "Transfer in", bluechip_owner: "Bluechip", diamond_hands: "Diamond", paper_hands: "Paper" };
@@ -62,6 +63,7 @@ export function mountTokenTabs({ t, safetyHtml, infoHtml }) {
     if (!pair) { body().innerHTML = `<div class="empty">No pool yet, so no trade feed.</div>`; return; }
     try {
       const d = await api(`/api/trades?addr=${t.address}&pair=${pair}`); if (cur !== "trades") return;
+      if (d.error && !d.items.length) { try { d.items = await gtTrades(t.address, pair); if (d.items.length) d.error = null; } catch {} if (cur !== "trades") return; }
       const mine = me();
       if (!d.items.length) body().innerHTML = `<div class="empty">${d.error ? "Trade feed busy, retrying…" : "No recent trades."}</div>`;
       else body().innerHTML = `<div class="thead"><span>Age</span><span>Type</span><span>USD</span><span>${esc(t.symbol || "Amount")}</span><span>Maker</span></div>` +
