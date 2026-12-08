@@ -1,0 +1,10 @@
+{
+  "name": "sol-token-checker",
+  "version": "1.0.0",
+  "description": "Mobile-first Solana token checker (DexScreener-style) with a safety score. Works as a Telegram Mini App.",
+  "type": "module",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=20" },
+  "license": "MIT"
+}

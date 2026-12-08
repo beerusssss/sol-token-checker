@@ -1,0 +1,281 @@
+// Sol Token Checker — tiny Node server: static files + cached proxy to DexScreener, GMGN OpenAPI and RugCheck.
+// No private keys. GMGN uses its documented PUBLIC test key (override with GMGN_API_KEY env).
+import http from "node:http";
+import fs from "node:fs";
+import path from "node:path";
+import dns from "node:dns";
+import crypto from "node:crypto";
+import { fileURLToPath } from "node:url";
+import { computeSafety } from "./safety.js";
+
+dns.setDefaultResultOrder("ipv4first");
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PORT = process.env.PORT || 3000;
+const GMGN_KEY = process.env.GMGN_API_KEY || "gmgn_solbscbaseethmonadtron";
+const GMGN_HOST = "https://openapi.gmgn.ai";
+const DS = "https://api.dexscreener.com";
+const SOL_ADDR = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+
+// ---------- cache ----------
+const cache = new Map(); // key -> {t, ttl, v, p}
+async function cached(key, ttlMs, fn) {
+  const c = cache.get(key);
+  const now = Date.now();
+  if (c && c.v !== undefined && now - c.t < ttlMs) return c.v;
+  if (c && c.p) return c.p;
+  const p = (async () => {
+    try {
+      const v = await fn();
+      cache.set(key, { t: Date.now(), v });
+      return v;
+    } catch (e) {
+      // serve stale on error
+      if (c && c.v !== undefined) { cache.set(key, { t: c.t, v: c.v }); return c.v; }
+      cache.delete(key);
+      throw e;
+    }
+  })();
+  cache.set(key, { ...(c || {}), p });
+  return p;
+}
+setInterval(() => { const now = Date.now(); for (const [k, c] of cache) if (c.t && now - c.t > 30 * 60e3) cache.delete(k); }, 5 * 60e3).unref();
+
+async function getJson(url, opts = {}, timeout = 12000) {
+  const ctl = new AbortController();
+  const tm = setTimeout(() => ctl.abort(), timeout);
+  try {
+    const r = await fetch(url, { ...opts, signal: ctl.signal, headers: { "accept": "application/json", "user-agent": "sol-token-checker/1.0", ...(opts.headers || {}) } });
+    if (!r.ok) throw new Error(`${r.status} ${url.split("?")[0]}`);
+    return await r.json();
+  } finally { clearTimeout(tm); }
+}
+
+// ---------- GMGN (same auth as gmgn-cli "exist" routes: X-APIKEY + timestamp + client_id) ----------
+let gmgnPausedUntil = 0;
+const gmgnStatus = { ok: 0, fail: 0, lastError: "" };
+let gmgnInflight = 0; const gmgnQueue = [];
+async function gmgnSlot() { if (gmgnInflight < 3) { gmgnInflight++; return; } await new Promise(r => gmgnQueue.push(r)); gmgnInflight++; }
+function gmgnRelease() { gmgnInflight--; const n = gmgnQueue.shift(); if (n) n(); }
+async function gmgn(method, subPath, query = {}, body = null) {
+  if (Date.now() < gmgnPausedUntil) throw new Error("gmgn rate-limited");
+  await gmgnSlot();
+  try {
+    const q = new URLSearchParams({ ...query, timestamp: String(Math.floor(Date.now() / 1000)), client_id: crypto.randomUUID() });
+    const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 12000);
+    let r;
+    try {
+      r = await fetch(`${GMGN_HOST}${subPath}?${q}`, { method, signal: ctl.signal, body: body ? JSON.stringify(body) : undefined,
+        headers: { "X-APIKEY": GMGN_KEY, "Content-Type": "application/json", "User-Agent": "gmgn-cli/1.7.3" } });
+    } finally { clearTimeout(tm); }
+    if (r.status === 429) { const reset = Number(r.headers.get("x-ratelimit-reset")) || 0; gmgnPausedUntil = reset > 1e9 ? reset * 1000 + 1000 : Date.now() + 30e3; throw new Error("gmgn 429"); }
+    const d = await r.json().catch(() => null);
+    if (!r.ok || !d || (d.code !== undefined && d.code !== 0)) throw new Error(`gmgn ${r.status} ${d && (d.msg || d.message || d.code)}`);
+    gmgnStatus.ok++;
+    let out = d;
+    while (out && typeof out === "object" && !Array.isArray(out) && "data" in out && "code" in out) {
+      if (out.code !== 0 && out.code !== undefined) throw new Error(`gmgn code ${out.code} ${out.message || ""}`);
+      out = out.data;
+    }
+    return out;
+  } catch (e) { gmgnStatus.fail++; gmgnStatus.lastError = String(e.message || e).slice(0, 120); throw e; }
+  finally { gmgnRelease(); }
+}
+const safe = (p) => p.then(v => v, () => null);
+
+// GMGN lists (carry social fields like follower count / rename count used by the X check)
+const socialMap = new Map(); // address -> list item with social fields
+function remember(items) { for (const it of items || []) if (it && it.address) socialMap.set(it.address, { ...(socialMap.get(it.address) || {}), ...it, _seen: Date.now() }); }
+async function gmgnTrenches() {
+  return cached("gmgn:trenches", 60e3, async () => {
+    const sec = { filters: ["offchain", "onchain"], launchpad_platform_v2: true, limit: 60 };
+    const d = await gmgn("POST", "/v1/trenches", { chain: "sol" }, { version: "v2", new_creation: sec, near_completion: sec, completed: sec });
+    for (const k of Object.keys(d || {})) remember(d[k]);
+    return d;
+  });
+}
+async function gmgnRank(interval = "1h") {
+  return cached("gmgn:rank:" + interval, 60e3, async () => {
+    const d = await gmgn("GET", "/v1/market/rank", { chain: "sol", interval, limit: "60" });
+    const r = Array.isArray(d) ? d : (d && d.rank) || [];
+    remember(r); return r;
+  });
+}
+
+// ---------- DexScreener ----------
+async function dsTokens(addrs) {
+  const out = [];
+  for (let i = 0; i < addrs.length; i += 30) {
+    const chunk = addrs.slice(i, i + 30);
+    const d = await cached("ds:tokens:" + chunk.join(","), 45e3, () => getJson(`${DS}/tokens/v1/solana/${chunk.join(",")}`));
+    if (Array.isArray(d)) out.push(...d);
+  }
+  return out;
+}
+const pairWeight = (p) => Math.max(p?.liquidity?.usd || 0, p?.volume?.h24 || 0) + (p?.marketCap ? 1 : 0);
+const clean = (x) => (x == null ? x : String(x).replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069]/g, "").trim());
+function bestPairs(pairs) { // one pair per base token, highest liquidity
+  const m = new Map();
+  for (const p of pairs) {
+    if (!p || p.chainId !== "solana") continue;
+    const a = p.baseToken && p.baseToken.address; if (!a) continue;
+    const o = m.get(a);
+    if (!o || pairWeight(p) > pairWeight(o)) m.set(a, p);
+  }
+  return [...m.values()];
+}
+function slimPair(p, extra = {}) {
+  return {
+    address: p.baseToken?.address, pair: p.pairAddress, dex: p.dexId, name: clean(p.baseToken?.name), symbol: clean(p.baseToken?.symbol),
+    quote: p.quoteToken?.symbol, icon: p.info?.imageUrl || null, price: Number(p.priceUsd) || null,
+    m5: p.priceChange?.m5 ?? null, h1: p.priceChange?.h1 ?? null, h6: p.priceChange?.h6 ?? null, h24: p.priceChange?.h24 ?? null,
+    vol24: p.volume?.h24 ?? null, vol1: p.volume?.h1 ?? null, liq: p.liquidity?.usd ?? null, mcap: p.marketCap ?? p.fdv ?? null, fdv: p.fdv ?? null,
+    buys24: p.txns?.h24?.buys ?? null, sells24: p.txns?.h24?.sells ?? null, created: p.pairCreatedAt || null, boosts: p.boosts?.active || 0,
+    ...extra,
+  };
+}
+function quickFlags(addr) { // cheap list-level flags from GMGN list fields if we have them
+  const g = socialMap.get(addr); if (!g) return null;
+  const t = (v) => v === true || v === 1 || v === "1" || v === "true";
+  const flags = [];
+  if (g.renounced_mint !== undefined && !t(g.renounced_mint)) flags.push("mint");
+  if (g.renounced_freeze_account !== undefined && !t(g.renounced_freeze_account)) flags.push("freeze");
+  const top10 = Number(g.top_10_holder_rate); if (top10 > 0.25) flags.push("top10");
+  const dev = Math.max(Number(g.dev_team_hold_rate) || 0, Number(g.creator_balance_rate) || 0); if (dev > 0.03) flags.push("dev");
+  return { flags, holders: Number(g.holder_count) || null };
+}
+
+// ---------- API handlers ----------
+async function apiTrending() {
+  return cached("api:trending", 45e3, async () => {
+    const [boostTop, boostLatest, rank] = await Promise.all([
+      safe(cached("ds:boosts:top", 60e3, () => getJson(`${DS}/token-boosts/top/v1`))),
+      safe(cached("ds:boosts:latest", 60e3, () => getJson(`${DS}/token-boosts/latest/v1`))),
+      safe(gmgnRank("1h")),
+    ]);
+    const addrs = [];
+    const add = (a) => { if (a && SOL_ADDR.test(a) && !addrs.includes(a)) addrs.push(a); };
+    (rank || []).slice(0, 40).forEach(x => add(x.address));
+    (boostTop || []).filter(x => x.chainId === "solana").forEach(x => add(x.tokenAddress));
+    (boostLatest || []).filter(x => x.chainId === "solana").forEach(x => add(x.tokenAddress));
+    const pairs = bestPairs(await dsTokens(addrs.slice(0, 90)));
+    const rankPos = new Map((rank || []).map((x, i) => [x.address, i]));
+    const list = pairs.map(p => slimPair(p, { rank: rankPos.has(p.baseToken.address) ? rankPos.get(p.baseToken.address) : 999, q: quickFlags(p.baseToken.address) }));
+    list.sort((a, b) => (a.rank - b.rank) || ((b.vol24 || 0) - (a.vol24 || 0)));
+    return { updated: Date.now(), sources: { gmgnRank: !!rank, dsBoosts: !!boostTop }, items: list };
+  });
+}
+async function apiNew() {
+  return cached("api:new", 45e3, async () => {
+    const [profiles, tr] = await Promise.all([
+      safe(cached("ds:profiles", 60e3, () => getJson(`${DS}/token-profiles/latest/v1`))),
+      safe(gmgnTrenches()),
+    ]);
+    const addrs = [];
+    const add = (a) => { if (a && SOL_ADDR.test(a) && !addrs.includes(a)) addrs.push(a); };
+    ((tr && tr.completed) || []).forEach(x => add(x.address));
+    (profiles || []).filter(x => x.chainId === "solana").forEach(x => add(x.tokenAddress));
+    ((tr && tr.near_completion) || []).slice(0, 20).forEach(x => add(x.address));
+    const pairs = bestPairs(await dsTokens(addrs.slice(0, 90)));
+    const list = pairs.map(p => slimPair(p, { q: quickFlags(p.baseToken.address) }));
+    list.sort((a, b) => (b.created || 0) - (a.created || 0));
+    return { updated: Date.now(), sources: { gmgnTrenches: !!tr, dsProfiles: !!profiles }, items: list };
+  });
+}
+async function apiSearch(q) {
+  q = (q || "").trim().slice(0, 80);
+  if (!q) return { items: [] };
+  if (SOL_ADDR.test(q)) {
+    const pairs = await cached("ds:tp:" + q, 30e3, () => getJson(`${DS}/token-pairs/v1/solana/${q}`)).catch(() => []);
+    let items = bestPairs(pairs || []).map(p => slimPair(p));
+    if (!items.length) { // maybe it's a pair address
+      const d = await cached("ds:pair:" + q, 30e3, () => getJson(`${DS}/latest/dex/pairs/solana/${q}`)).catch(() => null);
+      items = bestPairs((d && d.pairs) || []).map(p => slimPair(p));
+    }
+    return { items };
+  }
+  const d = await cached("ds:search:" + q.toLowerCase(), 30e3, () => getJson(`${DS}/latest/dex/search?q=${encodeURIComponent(q)}`));
+  const items = bestPairs(((d && d.pairs) || []).filter(p => p.chainId === "solana")).map(p => slimPair(p));
+  items.sort((a, b) => (b.vol24 || 0) - (a.vol24 || 0) || (b.liq || 0) - (a.liq || 0));
+  return { items: items.slice(0, 30) };
+}
+async function apiToken(addr) {
+  if (!SOL_ADDR.test(addr)) throw Object.assign(new Error("invalid address"), { status: 400 });
+  return cached("api:token:" + addr, 40e3, async () => {
+    const [pairs, info, sec, rc] = await Promise.all([
+      cached("ds:tp:" + addr, 30e3, () => getJson(`${DS}/token-pairs/v1/solana/${addr}`)).catch(() => []),
+      safe(cached("gmgn:info:" + addr, 60e3, () => gmgn("GET", "/v1/token/info", { chain: "sol", address: addr }))),
+      safe(cached("gmgn:sec:" + addr, 60e3, () => gmgn("GET", "/v1/token/security", { chain: "sol", address: addr }))),
+      safe(cached("rc:" + addr, 120e3, () => getJson(`https://api.rugcheck.xyz/v1/tokens/${addr}/report/summary`, {}, 10000))),
+    ]);
+    const all = (pairs || []).filter(p => p.chainId === "solana" && p.baseToken?.address === addr);
+    all.sort((a, b) => pairWeight(b) - pairWeight(a));
+    const main = all[0] || null;
+    if (!main && !info) throw Object.assign(new Error("token not found"), { status: 404 });
+    const listItem = socialMap.get(addr) || null;
+    const link = info?.link || {};
+    const ds = main?.info || {};
+    const socials = { twitter: null, telegram: null, website: null };
+    for (const s of ds.socials || []) { if (s.type === "twitter" && !socials.twitter) socials.twitter = s.url; if (s.type === "telegram" && !socials.telegram) socials.telegram = s.url; }
+    if (ds.websites && ds.websites[0]) socials.website = ds.websites[0].url;
+    const tw = link.twitter_username || listItem?.twitter || listItem?.twitter_username || "";
+    if (!socials.twitter && tw) socials.twitter = /^https?:/.test(tw) ? tw : `https://x.com/${tw.replace(/^@/, "")}`;
+    socials.telegram = socials.telegram || link.telegram || listItem?.telegram || null;
+    socials.website = socials.website || link.website || listItem?.website || null;
+    const token = {
+      address: addr,
+      name: clean(main?.baseToken?.name || info?.name), symbol: clean(main?.baseToken?.symbol || info?.symbol),
+      icon: ds.imageUrl || info?.logo || null, header: ds.header || null,
+      price: Number(main?.priceUsd) || Number(info?.price?.price) || null,
+      mcap: main?.marketCap ?? (Number(info?.price?.price) && Number(info?.circulating_supply) ? Number(info.price.price) * Number(info.circulating_supply) : null), fdv: main?.fdv ?? null, liq: main?.liquidity?.usd || Number(info?.liquidity) || null,
+      change: main?.priceChange || {}, volume: main?.volume || {}, txns: main?.txns || {},
+      holders: Number(info?.holder_count) || Number(listItem?.holder_count) || null,
+      created: main?.pairCreatedAt || (info?.creation_timestamp ? info.creation_timestamp * 1000 : null),
+      launchpad: info?.launchpad_platform || info?.launchpad || null,
+      launchpadStatus: info?.launchpad_status ?? null, progress: info?.launchpad_progress ?? null,
+      mainPair: main ? { address: main.pairAddress, dex: main.dexId, quote: main.quoteToken?.symbol, url: main.url } : null,
+      pairs: all.slice(0, 8).map(p => ({ address: p.pairAddress, dex: p.dexId, quote: p.quoteToken?.symbol, liq: p.liquidity?.usd ?? null, vol24: p.volume?.h24 ?? null, price: Number(p.priceUsd) || null, url: p.url })),
+      socials,
+      creator: info?.dev?.creator_address || null,
+    };
+    const safety = computeSafety({ token, info, sec, rc, listItem, mainPair: main });
+    return { token, safety, sources: { dexscreener: !!main, gmgnInfo: !!info, gmgnSecurity: !!sec, rugcheck: !!rc, gmgnSocialList: !!listItem }, updated: Date.now() };
+  });
+}
+
+// ---------- HTTP ----------
+const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+function send(res, code, body, type = "application/json; charset=utf-8", extra = {}) {
+  res.writeHead(code, { "content-type": type, "x-content-type-options": "nosniff", ...extra });
+  res.end(typeof body === "string" || Buffer.isBuffer(body) ? body : JSON.stringify(body));
+}
+const server = http.createServer(async (req, res) => {
+  const u = new URL(req.url, "http://x");
+  try {
+    if (u.pathname === "/healthz") return send(res, 200, { ok: true, gmgn: gmgnStatus, uptime: process.uptime() | 0 });
+    if (u.pathname === "/api/trending") return send(res, 200, await apiTrending(), undefined, { "cache-control": "public, max-age=20" });
+    if (u.pathname === "/api/new") return send(res, 200, await apiNew(), undefined, { "cache-control": "public, max-age=20" });
+    if (u.pathname === "/api/search") return send(res, 200, await apiSearch(u.searchParams.get("q")), undefined, { "cache-control": "public, max-age=20" });
+    if (u.pathname === "/api/tokens") {
+      const ids = (u.searchParams.get("ids") || "").split(",").filter((a) => SOL_ADDR.test(a)).slice(0, 60);
+      const items = ids.length ? bestPairs(await dsTokens(ids)).map((p) => slimPair(p, { q: quickFlags(p.baseToken.address) })) : [];
+      return send(res, 200, { items }, undefined, { "cache-control": "public, max-age=20" });
+    }
+    if (u.pathname.startsWith("/api/token/")) return send(res, 200, await apiToken(decodeURIComponent(u.pathname.slice(11))), undefined, { "cache-control": "public, max-age=20" });
+    if (u.pathname.startsWith("/api/")) return send(res, 404, { error: "not found" });
+    // static
+    let p = u.pathname === "/" ? "/index.html" : u.pathname;
+    const fp = path.join(__dirname, "public", path.normalize(p).replace(/^(\.\.[/\\])+/, ""));
+    if (!fp.startsWith(path.join(__dirname, "public"))) return send(res, 403, "forbidden", "text/plain");
+    fs.readFile(fp, (err, buf) => {
+      if (err) { // SPA fallback
+        return fs.readFile(path.join(__dirname, "public", "index.html"), (e2, b2) => e2 ? send(res, 404, "not found", "text/plain") : send(res, 200, b2, MIME[".html"], { "cache-control": "no-cache" }));
+      }
+      send(res, 200, buf, MIME[path.extname(fp)] || "application/octet-stream", { "cache-control": p.endsWith(".html") ? "no-cache" : "public, max-age=300" });
+    });
+  } catch (e) {
+    send(res, e.status || 502, { error: String(e.message || e).slice(0, 200) });
+  }
+});
+server.listen(PORT, () => console.log(`sol-token-checker listening on :${PORT}`));
+// warm caches so first visitor is fast
+setTimeout(() => { apiTrending().catch(() => {}); apiNew().catch(() => {}); }, 500);

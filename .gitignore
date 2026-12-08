@@ -1,0 +1,4 @@
+node_modules
+probe
+.env*
+*.log
