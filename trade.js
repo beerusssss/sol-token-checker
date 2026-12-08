@@ -157,14 +157,20 @@ export async function balances(owner, mint) {
   if (balCache.size > 500) balCache.clear();
   return v;
 }
+const TOKEN_2022 = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
+const decCache = new Map();
+// Light-weight: reads the owner's associated token accounts (classic + Token-2022) instead of the heavy getTokenAccountsByOwner.
 async function balancesUncached(owner, mint) {
-  const [sol, toks] = await Promise.all([
+  const hasMint = ADDR.test(mint || "");
+  const atas = hasMint ? [ataOf(owner, mint, TOKEN_PROGRAM), ataOf(owner, mint, TOKEN_2022)] : [];
+  const [sol, accs] = await Promise.all([
     rpc("getBalance", [owner, { commitment: "confirmed" }]),
-    ADDR.test(mint || "") ? rpc("getTokenAccountsByOwner", [owner, { mint }, { encoding: "jsonParsed", commitment: "confirmed" }]) : null,
+    hasMint ? rpc("getMultipleAccounts", [atas, { encoding: "base64", commitment: "confirmed", dataSlice: { offset: 64, length: 8 } }]) : null,
   ]);
-  let raw = 0n, decimals = null;
-  for (const a of toks?.value || []) { const ta = a.account.data.parsed.info.tokenAmount; raw += BigInt(ta.amount); decimals = ta.decimals; }
-  if (decimals === null && ADDR.test(mint || "")) { try { const mi = await rpc("getAccountInfo", [mint, { encoding: "jsonParsed" }]); decimals = mi?.value?.data?.parsed?.info?.decimals ?? null; } catch {} }
+  let raw = 0n;
+  for (const a of accs?.value || []) { if (!a) continue; const b = Buffer.from(a.data[0], "base64"); if (b.length >= 8) raw += b.readBigUInt64LE(0); }
+  let decimals = hasMint ? decCache.get(mint) ?? null : null;
+  if (hasMint && decimals === null) { try { decimals = await mintDecimals(mint); if (decimals !== null) decCache.set(mint, decimals); } catch {} }
   return { sol: sol.value, token: { raw: raw.toString(), decimals } };
 }
 
