@@ -54,8 +54,16 @@ async function getJson(url, opts = {}, timeout = 12000) {
 let gmgnPausedUntil = 0;
 const gmgnStatus = { ok: 0, fail: 0, lastError: "" };
 let gmgnInflight = 0; const gmgnQueue = [];
-async function gmgnSlot() { if (gmgnInflight < 3) { gmgnInflight++; return; } await new Promise(r => gmgnQueue.push(r)); gmgnInflight++; }
-function gmgnRelease() { gmgnInflight--; const n = gmgnQueue.shift(); if (n) n(); }
+// The public key is shared and strictly rate-limited: run GMGN calls one at a time with a small gap.
+const GMGN_GAP_MS = Number(process.env.GMGN_GAP_MS || 700);
+let gmgnLast = 0;
+async function gmgnSlot() {
+  if (gmgnInflight >= 1) await new Promise(r => gmgnQueue.push(r));
+  gmgnInflight++;
+  const wait = gmgnLast + GMGN_GAP_MS - Date.now();
+  if (wait > 0) await new Promise(r => setTimeout(r, wait));
+}
+function gmgnRelease() { gmgnLast = Date.now(); gmgnInflight--; const n = gmgnQueue.shift(); if (n) n(); }
 async function gmgn(method, subPath, query = {}, body = null) {
   if (Date.now() < gmgnPausedUntil) throw new Error("gmgn rate-limited");
   await gmgnSlot();
@@ -67,7 +75,13 @@ async function gmgn(method, subPath, query = {}, body = null) {
       r = await fetch(`${GMGN_HOST}${subPath}?${q}`, { method, signal: ctl.signal, body: body ? JSON.stringify(body) : undefined,
         headers: { "X-APIKEY": GMGN_KEY, "Content-Type": "application/json", "User-Agent": "gmgn-cli/1.7.3" } });
     } finally { clearTimeout(tm); }
-    if (r.status === 429) { const reset = Number(r.headers.get("x-ratelimit-reset")) || 0; gmgnPausedUntil = reset > 1e9 ? reset * 1000 + 1000 : Date.now() + 30e3; throw new Error("gmgn 429"); }
+    if (r.status === 429) {
+      const reset = Number(r.headers.get("x-ratelimit-reset")) || 0;
+      const until = reset > 1e9 ? reset * 1000 + 500 : Date.now() + 5e3;
+      gmgnPausedUntil = Math.min(until, Date.now() + 60e3);
+      gmgnStatus.lastRateLimit = { at: new Date().toISOString(), resetHeader: r.headers.get("x-ratelimit-reset"), pausedMs: gmgnPausedUntil - Date.now() };
+      throw new Error("gmgn 429");
+    }
     const d = await r.json().catch(() => null);
     if (!r.ok || !d || (d.code !== undefined && d.code !== 0)) throw new Error(`gmgn ${r.status} ${d && (d.msg || d.message || d.code)}`);
     gmgnStatus.ok++;
@@ -161,6 +175,7 @@ async function apiTrending() {
     const rankPos = new Map((rank || []).map((x, i) => [x.address, i]));
     const list = pairs.map(p => slimPair(p, { rank: rankPos.has(p.baseToken.address) ? rankPos.get(p.baseToken.address) : 999, q: quickFlags(p.baseToken.address) }));
     list.sort((a, b) => (a.rank - b.rank) || ((b.vol24 || 0) - (a.vol24 || 0)));
+    if (!rank) setTimeout(() => cache.delete("api:trending"), 8e3); // retry GMGN soon
     return { updated: Date.now(), sources: { gmgnRank: !!rank, dsBoosts: !!boostTop }, items: list };
   });
 }
@@ -178,6 +193,7 @@ async function apiNew() {
     const pairs = bestPairs(await dsTokens(addrs.slice(0, 90)));
     const list = pairs.map(p => slimPair(p, { q: quickFlags(p.baseToken.address) }));
     list.sort((a, b) => (b.created || 0) - (a.created || 0));
+    if (!tr) setTimeout(() => cache.delete("api:new"), 8e3);
     return { updated: Date.now(), sources: { gmgnTrenches: !!tr, dsProfiles: !!profiles }, items: list };
   });
 }
@@ -251,7 +267,7 @@ function send(res, code, body, type = "application/json; charset=utf-8", extra =
 const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, "http://x");
   try {
-    if (u.pathname === "/healthz") return send(res, 200, { ok: true, gmgn: gmgnStatus, uptime: process.uptime() | 0 });
+    if (u.pathname === "/healthz") return send(res, 200, { ok: true, gmgn: { ...gmgnStatus, pausedFor: Math.max(0, gmgnPausedUntil - Date.now()) }, uptime: process.uptime() | 0 });
     if (u.pathname === "/api/trending") return send(res, 200, await apiTrending(), undefined, { "cache-control": "public, max-age=20" });
     if (u.pathname === "/api/new") return send(res, 200, await apiNew(), undefined, { "cache-control": "public, max-age=20" });
     if (u.pathname === "/api/search") return send(res, 200, await apiSearch(u.searchParams.get("q")), undefined, { "cache-control": "public, max-age=20" });
@@ -278,4 +294,4 @@ const server = http.createServer(async (req, res) => {
 });
 server.listen(PORT, () => console.log(`sol-token-checker listening on :${PORT}`));
 // warm caches so first visitor is fast
-setTimeout(() => { apiTrending().catch(() => {}); apiNew().catch(() => {}); }, 500);
+setTimeout(async () => { await apiTrending().catch(() => {}); await apiNew().catch(() => {}); }, 500);
